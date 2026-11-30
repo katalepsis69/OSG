@@ -32,7 +32,8 @@ Namespace BTA_OSG
                 .IssuedByUserID = issuedByUserId,
                 .IssuedAtUTC = DateTime.UtcNow,
                 .IsActive = True,
-                .Remarks = remarks
+                .Remarks = remarks,
+                .AssignedTo = assignedTo
             }
 
             Dim targetStatusId As Integer = 0
@@ -137,7 +138,7 @@ Namespace BTA_OSG
             End If
         End Sub
 
-        Public Function RequestRevision(docId As Integer, punchlistNotes As String, issuedByUserId As Integer, returnToSection As String) As ActionDirective
+        Public Function RequestRevision(docId As Integer, punchlistNotes As String, issuedByUserId As Integer, returnToSection As String, Optional expectedFromStatusId As Integer = 0) As ActionDirective
             Dim directiveTypeId As Integer = 1
             Dim directiveTypes = _refRepo.GetDirectiveTypes()
             For Each dt In directiveTypes
@@ -147,6 +148,8 @@ Namespace BTA_OSG
                 End If
             Next
 
+            Dim doc = _docRepo.GetById(docId)
+            Dim targetSec As String = If(Not String.IsNullOrWhiteSpace(returnToSection), returnToSection, If(doc IsNot Nothing, doc.AssignedSection, SectionNames.Records))
             Dim directive As New ActionDirective With {
                 .DocumentID = docId,
                 .DirectiveTypeID = directiveTypeId,
@@ -154,14 +157,13 @@ Namespace BTA_OSG
                 .IssuedByUserID = issuedByUserId,
                 .IssuedAtUTC = DateTime.UtcNow,
                 .IsActive = True,
-                .Remarks = punchlistNotes
+                .Remarks = punchlistNotes,
+                .AssignedTo = targetSec
             }
 
             Dim forRevisionStatus = _refRepo.GetStatusByCode("FOR_REVISION")
             Dim statusId As Integer = If(forRevisionStatus IsNot Nothing, forRevisionStatus.StatusID, 5)
 
-            Dim doc = _docRepo.GetById(docId)
-            Dim targetSec As String = If(Not String.IsNullOrWhiteSpace(returnToSection), returnToSection, If(doc IsNot Nothing, doc.AssignedSection, "Records Section"))
             Dim combinedPunchlist As String = punchlistNotes
             If doc IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(doc.RevisionPunchlist) Then
                 combinedPunchlist = doc.RevisionPunchlist & vbCrLf & "[" & DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm") & "] " & punchlistNotes
@@ -176,7 +178,12 @@ Namespace BTA_OSG
                 Using tx = conn.BeginTransaction()
                     Try
                         directive.DirectiveID = _directiveRepo.Insert(directive, tx)
-                        _docRepo.UpdateWorkflowState(docId, statusId, targetSec, combinedPunchlist, "Sec Gen requested revision: " & punchlistNotes, issuedByUserId, transaction:=tx)
+                        If expectedFromStatusId > 0 Then
+                            Dim applied = _docRepo.UpdateWorkflowStateFromStatus(docId, expectedFromStatusId, statusId, targetSec, combinedPunchlist, "Sec Gen requested revision: " & punchlistNotes, issuedByUserId, transaction:=tx)
+                            If applied = 0 Then Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
+                        Else
+                            _docRepo.UpdateWorkflowState(docId, statusId, targetSec, combinedPunchlist, "Sec Gen requested revision: " & punchlistNotes, issuedByUserId, transaction:=tx)
+                        End If
                         If _auditService IsNot Nothing Then
                             _auditService.LogEvent("REVISION_REQUESTED", "Directive", docId.ToString(),
                                                    If(doc IsNot Nothing, doc.DocCode, Nothing),
@@ -199,9 +206,9 @@ Namespace BTA_OSG
         Private Sub NotifyPortalStatus(docId As Integer, statusCode As String)
             If _portalBridge Is Nothing Then Return
             Try
-                Dim extCn = DocumentService.ResolveExternalControlNumber(_docRepo, docId)
-                If Not String.IsNullOrWhiteSpace(extCn) Then
-                    DocumentService.PushPortalStatusSafe(extCn, statusCode, _portalBridge)
+                Dim target = DocumentService.ResolvePortalNotificationTarget(_docRepo, docId)
+                If Not String.IsNullOrWhiteSpace(target.ExternalControlNumber) Then
+                    DocumentService.PushPortalStatusSafe(target.ExternalControlNumber, statusCode, _portalBridge, target.ReleaseUrl)
                 End If
             Catch ex As Exception
                 ' Resilient isolation

@@ -52,8 +52,9 @@ Namespace BTA_OSG
             }
 
             txtAuditSearch = New TextBox With {
-                .Width = CInt(Dpi(240.0F)),
+                .Width = CInt(Dpi(260.0F)),
                 .Height = 32,
+                .PlaceholderText = "Search user, action type, or description...",
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .BorderStyle = BorderStyle.FixedSingle,
@@ -156,7 +157,7 @@ Namespace BTA_OSG
                 Try
                     Dim safeQ = EscapeRowFilter(rawQuery)
                     Dim dv As New DataView(dt) With {.Sort = "AuditID DESC"}
-                    dv.RowFilter = String.Format("UserName LIKE '%{0}%' OR ActionDescription LIKE '%{0}%'", safeQ)
+                    dv.RowFilter = String.Format("UserName LIKE '%{0}%' OR ActionType LIKE '%{0}%' OR ActionDescription LIKE '%{0}%'", safeQ)
                     dgvAudit.DataSource = dv
                     DataGridStyler.FormatAuditColumns(dgvAudit)
                     lblStatusMessage.Text = String.Format("Audit log filtered for '{0}'.", rawQuery)
@@ -172,7 +173,7 @@ Namespace BTA_OSG
             Else
                 DataGridStyler.SetPopulatedState(dgvAudit, lblAuditWatermark)
             End If
-            lblStatusCount.Text = dgvAudit.Rows.Count.ToString() & " Records"
+            lblStatusCount.Text = FormatCountLabel(dgvAudit.Rows.Count, "Audit Events", "Audit Event")
         End Sub
     End Class
 End Namespace

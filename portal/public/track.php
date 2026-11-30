@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/db.php';
 require_once __DIR__ . '/../lib/ratelimit.php';
+require_once __DIR__ . '/../lib/release_link.php';
 require_once __DIR__ . '/../lib/session.php';
 portal_session_start();
 
@@ -44,7 +45,7 @@ if ($searchedCn !== '') {
 
                 // 1. Query strictly the public_documents view
                 $stmt = $pdo->prepare(
-                    'SELECT control_number, category, document_title, public_status, created_at 
+                    'SELECT control_number, category, document_title, public_status, release_url, created_at 
                      FROM public_documents 
                      WHERE control_number = ?'
                 );
@@ -109,7 +110,7 @@ function format_pst_time(string $utcTimeStr): string {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Track Document - OSGPortal Public Tracking</title>
+    <title>Track Document - OSG Portal Public Tracking</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <link rel="stylesheet" href="css/portal.css?v=<?= filemtime(__DIR__ . '/css/portal.css') ?>">
 </head>
@@ -121,7 +122,7 @@ function format_pst_time(string $utcTimeStr): string {
             <div class="portal-brand">
                 <span class="portal-brand-sub">Republic of the Philippines &bull; Bangsamoro Autonomous Region in Muslim Mindanao</span>
                 <span class="portal-brand-title">Bangsamoro Transition Authority</span>
-                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSGPortal Public Intake</span>
+                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSG Portal Public Tracking</span>
             </div>
             <nav class="portal-nav" aria-label="Public Portal Navigation">
                 <a href="index.php" class="portal-nav-link <?= ($activePage === 'index') ? 'active' : '' ?>"<?= ($activePage === 'index') ? ' aria-current="page"' : '' ?>>Submit Document</a>
@@ -240,6 +241,30 @@ function format_pst_time(string $utcTimeStr): string {
                         <span class="portal-alert-title">Submission Not Approved:</span>
                         This submission was not approved for further processing. Please contact the Records Section for assistance.
                     </div>
+                    <?php elseif (in_array($statusKey, ['ready-for-release', 'approved'], true)): ?>
+                        <?php
+                            $validReleaseUrl = osg_sanitize_public_release_url((string)($document['release_url'] ?? ''));
+                        ?>
+                        <?php if ($validReleaseUrl !== ''): ?>
+                        <div class="portal-alert portal-alert-success" style="margin-top: 1.25rem;" role="region" aria-label="Digital Document Release">
+                            <div class="portal-alert-title">Digital Document Release Ready</div>
+                            <p style="margin: 0.35rem 0 0.75rem 0;">
+                                Your official digital copy / endorsement is available for download and viewing.
+                            </p>
+                            <a href="<?= htmlspecialchars($validReleaseUrl, ENT_QUOTES, 'UTF-8') ?>"
+                               target="_blank" rel="noopener noreferrer"
+                               class="portal-btn portal-btn-success">
+                                View / Download Official Copy
+                            </a>
+                        </div>
+                        <?php elseif ($statusKey === 'ready-for-release'): ?>
+                        <div class="portal-alert portal-alert-info" style="margin-top: 1.25rem;" role="status">
+                            <div class="portal-alert-title">Digital Document Release Pending Link</div>
+                            <div>
+                                This document is marked Ready for Release. If no digital link appears yet, the Records Section can release your signed copy directly at the counter or attach the digital link shortly.
+                            </div>
+                        </div>
+                        <?php endif; ?>
                     <?php endif; ?>
 
                     <!-- Chronological Milestones History (Complete data preservation) -->
@@ -307,30 +332,30 @@ function format_pst_time(string $utcTimeStr): string {
                 <span>Status Key</span>
             </div>
             <div class="portal-info-item">
-                <span class="portal-info-label">Received:</span>
+                <span class="portal-info-label"><span class="portal-status-dot portal-status-received" aria-hidden="true"></span>Received:</span>
                 Document digitally registered and verified by the Records Section.
             </div>
             <div class="portal-info-item">
-                <span class="portal-info-label">Under Review:</span>
+                <span class="portal-info-label"><span class="portal-status-dot portal-status-under-review" aria-hidden="true"></span>Under Review:</span>
                 Subject to substantive review and verification by assigned section.
             </div>
             <div class="portal-info-item">
-                <span class="portal-info-label">For Processing:</span>
+                <span class="portal-info-label"><span class="portal-status-dot portal-status-for-processing" aria-hidden="true"></span>For Processing:</span>
                 Routed to the appropriate action section for processing.
             </div>
             <div class="portal-info-item">
-                <span class="portal-info-label">Approved:</span>
+                <span class="portal-info-label"><span class="portal-status-dot portal-status-approved" aria-hidden="true"></span>Approved:</span>
                 Executive endorsement or sign-off by the Office of the Secretary-General.
             </div>
             <div class="portal-info-item">
-                <span class="portal-info-label">Ready for Release:</span>
+                <span class="portal-info-label"><span class="portal-status-dot portal-status-ready-for-release" aria-hidden="true"></span>Ready for Release:</span>
                 Action completed; approved document released digitally to requesting party.
             </div>
         </div>
 
         <div class="portal-sidebar-card">
             <div class="portal-sidebar-title">
-                <span>Office of the Secretary-General</span>
+                <span>Records Section &amp; Assistance</span>
             </div>
             <div class="portal-info-item">
                 <span class="portal-info-label">Office:</span>
@@ -342,25 +367,9 @@ function format_pst_time(string $utcTimeStr): string {
                 Monday to Friday: 8:00 AM to 5:00 PM PST<br>
                 (Excluding official holidays)
             </div>
-        </div>
-
-        <div class="portal-sidebar-card">
-            <div class="portal-sidebar-title">
-                <span>Assistance Desk</span>
-            </div>
             <p class="portal-sidebar-text">
-                For inquiries regarding tracking, routing verification, or document status:
+                For inquiries regarding tracking, routing verification, or document status, visit the OSG Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
             </p>
-            <!-- PLACEHOLDER CONTACT POINTS: not yet confirmed by the office. Do not
-                 publish to production until real channels replace them. -->
-            <div class="portal-info-item">
-                <span class="portal-info-label">Email:</span>
-                osg.records@bta.gov.ph <small>(to be confirmed)</small>
-            </div>
-            <div class="portal-info-item">
-                <span class="portal-info-label">Trunkline:</span>
-                (064) 552-1234 loc. 104 <small>(to be confirmed)</small>
-            </div>
         </div>
     </aside>
 </div>

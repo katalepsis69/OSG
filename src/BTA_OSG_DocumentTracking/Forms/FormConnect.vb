@@ -22,7 +22,7 @@ Namespace BTA_OSG
         ' secret an operator ever needs. SQL-auth only: workgroup seats cannot carry
         ' Windows credentials to the server.
         Friend Const AppLoginName As String = "bta_app"
-        Friend Const AppDatabaseName As String = "BTA_OSG_DB"
+        ' The catalog name's one literal lives in DatabaseProvisioner.AppDatabaseName.
 
         ' The published demo key is refused so a repo reader cannot reach the intake
         ' queue; an empty one would leave the portal API open too.
@@ -51,6 +51,9 @@ Namespace BTA_OSG
         Private txtServer As TextBox
         Private txtPort As TextBox
         Private txtScansFolder As TextBox
+        Private txtBrevoApiKey As TextBox
+        Private txtBrevoSenderEmail As TextBox
+        Private txtBrevoSenderName As TextBox
         Private chkPortal As CheckBox
         Private chkAnalytics As CheckBox
         Private btnClose As Button
@@ -69,20 +72,70 @@ Namespace BTA_OSG
             If Not AppSettings.Instance.IsConfigured Then Return True
             Using dlg As New FormLogin()
                 If dlg.ShowDialog() <> DialogResult.OK OrElse String.IsNullOrWhiteSpace(dlg.ScannedUID) Then Return False
-                Dim user = EmbeddedDB.AuthenticateRFID(dlg.ScannedUID)
-                If user Is Nothing Then
-                    MessageBox.Show("Unrecognized card. Station setup requires a System Administrator badge.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Dim auth = AuthorizeSetupBadge(dlg.ScannedUID)
+                If Not auth.Authorized Then
+                    MessageBox.Show(auth.Message, auth.Title, MessageBoxButtons.OK, auth.Icon)
                     Return False
                 End If
-                Dim role = user("Role").ToString()
-                If role <> "System Administrator" AndAlso role <> "SYSADMIN" Then
-                    EmbeddedDB.LogAudit(user("FullName").ToString(), "Denied station setup change (role: " & role & ")", actionType:="SETUP_DENIED")
-                    MessageBox.Show("Only a System Administrator may change station configuration.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                    Return False
-                End If
-                EmbeddedDB.LogAudit(user("FullName").ToString(), "Authorized station setup change", actionType:="SETUP_AUTHORIZED")
                 Return True
             End Using
+        End Function
+
+        Friend Shared Function AuthorizeSetupBadge(rawUid As String) As (Authorized As Boolean, Title As String, Message As String, Icon As MessageBoxIcon)
+            Dim cleanUid = EmbeddedDB.SanitizeCardUid(rawUid)
+            If cleanUid.Length = 0 Then
+                Return (False, "Access Denied", "Please tap a physical RFID card.", MessageBoxIcon.Warning)
+            End If
+            If EmbeddedDB.IsTerminalLockedOut() Then
+                Return (False, "Security Lockout", "Terminal is temporarily locked out due to repeated failed RFID reads.", MessageBoxIcon.Error)
+            End If
+
+            Dim maskedUid = EmbeddedDB.MaskUid(cleanUid)
+            Dim user = EmbeddedDB.AuthenticateRFID(cleanUid)
+            If user Is Nothing AndAlso Program.IsDatabaseConnected AndAlso AppStartup.UserRepo IsNot Nothing Then
+                Try
+                    Dim serverUser = AppStartup.UserRepo.GetByCardPublicID(cleanUid)
+                    If serverUser IsNot Nothing Then
+                        If Program.Coordinator IsNot Nothing Then Program.Coordinator.RefreshFromServer("Users")
+                        user = EmbeddedDB.AuthenticateRFID(cleanUid)
+                    Else
+                        Dim ownerId = AppStartup.UserRepo.GetCardOwnerUserId(cleanUid)
+                        AppStartup.UserRepo.RecordFailedAttempt(maskedUid, ownerId, "Station setup unrecognized badge", AppSettings.Instance.RfidSettings.LockoutThreshold)
+                    End If
+                Catch
+                End Try
+            End If
+
+            If user Is Nothing Then
+                Return (False, "Access Denied", "Unrecognized card. Station setup requires a System Administrator badge.", MessageBoxIcon.Warning)
+            End If
+
+            Dim userId As Integer = If(user.Table.Columns.Contains("UserID") AndAlso Not IsDBNull(user("UserID")), Convert.ToInt32(user("UserID")), 0)
+            If user.Table.Columns.Contains("IsLocked") AndAlso Not IsDBNull(user("IsLocked")) AndAlso Convert.ToBoolean(user("IsLocked")) Then
+                If Program.IsDatabaseConnected AndAlso AppStartup.UserRepo IsNot Nothing AndAlso userId > 0 Then
+                    Try
+                        AppStartup.UserRepo.RecordFailedAttempt(maskedUid, userId, "Station setup locked badge", AppSettings.Instance.RfidSettings.LockoutThreshold)
+                    Catch
+                    End Try
+                End If
+                EmbeddedDB.LogAudit(user("FullName").ToString(), "Denied station setup change (account locked) [Card: " & maskedUid & "]", userId:=userId, actionType:="LOGIN_LOCKED")
+                Return (False, "Access Denied", "This account is locked after repeated failed badge reads. Ask a System Administrator to unlock it.", MessageBoxIcon.Warning)
+            End If
+
+            Dim role = user("Role").ToString()
+            If role <> "System Administrator" AndAlso role <> "SYSADMIN" Then
+                If Program.IsDatabaseConnected AndAlso AppStartup.UserRepo IsNot Nothing AndAlso userId > 0 Then
+                    Try
+                        AppStartup.UserRepo.RecordFailedAttempt(maskedUid, userId, "Station setup non-admin role", AppSettings.Instance.RfidSettings.LockoutThreshold)
+                    Catch
+                    End Try
+                End If
+                EmbeddedDB.LogAudit(user("FullName").ToString(), "Denied station setup change (role: " & role & ")", userId:=userId, actionType:="SETUP_DENIED")
+                Return (False, "Access Denied", "Only a System Administrator may change station configuration.", MessageBoxIcon.Warning)
+            End If
+
+            EmbeddedDB.LogAudit(user("FullName").ToString(), "Authorized station setup change", userId:=userId, actionType:="SETUP_AUTHORIZED")
+            Return (True, "Authorized", "", MessageBoxIcon.Information)
         End Function
 
         Private Sub InitializeForm()
@@ -387,6 +440,23 @@ Namespace BTA_OSG
             tbl.Controls.Add(FieldLabel("Scans folder (Google Drive):", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
             tbl.Controls.Add(txtScansFolder, 1, r)
             tbl.SetColumnSpan(txtScansFolder, 3)
+            r += 1
+
+            txtBrevoApiKey = NewInput("", 17)
+            txtBrevoApiKey.PlaceholderText = "xkeysib-..."
+            tbl.Controls.Add(FieldLabel("Portal Brevo API key:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
+            tbl.Controls.Add(txtBrevoApiKey, 1, r)
+            tbl.SetColumnSpan(txtBrevoApiKey, 3)
+            r += 1
+
+            txtBrevoSenderEmail = NewInput("", 18)
+            txtBrevoSenderName = NewInput("BTA OSG Records Section", 19)
+            tbl.Controls.Add(FieldLabel("Portal sender email:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
+            tbl.Controls.Add(txtBrevoSenderEmail, 1, r)
+            tbl.Controls.Add(FieldLabel("Name:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 2, r)
+            tbl.Controls.Add(txtBrevoSenderName, 3, r)
+
+            AddHandler chkPortal.CheckedChanged, Sub() UpdatePortalEmailFieldState()
 
             pnlAdvanced.Controls.Add(tbl)
         End Sub
@@ -433,6 +503,12 @@ Namespace BTA_OSG
             chkPortal.Checked = s.PortalSettings.PortalEnabled
             chkAnalytics.Checked = s.AnalyticsEnabled
 
+            Dim localSecrets = PortalServerManager.LoadLocalSecrets()
+            txtBrevoApiKey.Text = ResolveFieldOrSecret(s.PortalSettings.BrevoApiKey, "BREVO_API_KEY", localSecrets, "")
+            txtBrevoSenderEmail.Text = ResolveFieldOrSecret(s.PortalSettings.BrevoSenderEmail, "BREVO_SENDER_EMAIL", localSecrets, "")
+            txtBrevoSenderName.Text = ResolveFieldOrSecret(s.PortalSettings.BrevoSenderName, "BREVO_SENDER_NAME", localSecrets, "BTA OSG Records Section")
+            UpdatePortalEmailFieldState()
+
             If Not s.IsConfigured Then
                 SetStatus("Type the shared office password, then press Connect. The scan searches the network and remembers the server it finds.", CivicCalmTheme.ColorInkMuted)
             ElseIf s.DatabaseSettings.UseSqlServer Then
@@ -443,13 +519,32 @@ Namespace BTA_OSG
             End If
         End Sub
 
+        Private Sub UpdatePortalEmailFieldState()
+            Dim enabled = chkPortal.Checked
+            If txtBrevoApiKey IsNot Nothing Then txtBrevoApiKey.Enabled = enabled
+            If txtBrevoSenderEmail IsNot Nothing Then txtBrevoSenderEmail.Enabled = enabled
+            If txtBrevoSenderName IsNot Nothing Then txtBrevoSenderName.Enabled = enabled
+        End Sub
+
+        Private Shared Function ResolveFieldOrSecret(settingVal As String, secretKey As String, secrets As Dictionary(Of String, String), fallback As String) As String
+            If Not String.IsNullOrWhiteSpace(settingVal) Then Return settingVal.Trim()
+            Dim fileVal As String = Nothing
+            If secrets IsNot Nothing AndAlso secrets.TryGetValue(secretKey, fileVal) AndAlso Not String.IsNullOrWhiteSpace(fileVal) Then
+                Return fileVal
+            End If
+            Return fallback
+        End Function
+
         Private Sub ToggleAdvanced()
             _advancedVisible = Not _advancedVisible
             pnlAdvanced.Visible = _advancedVisible
             lnkOptions.Text = If(_advancedVisible, "Hide server address and other settings", "Server address and other settings")
+            If _advancedVisible AndAlso IsLocalServerAddress(txtServer.Text) Then
+                btnPrepare.Visible = True
+            End If
             ' Two measured heights: the collapsed dialog stays compact and the options
             ' panel gets its own room instead of AutoSize guesswork.
-            Me.ClientSize = New Size(620, If(_advancedVisible, 520, 350))
+            Me.ClientSize = New Size(620, If(_advancedVisible, 585, 350))
         End Sub
 
         ''' <summary>
@@ -467,7 +562,7 @@ Namespace BTA_OSG
         Friend Shared Function BuildConnectionString(server As String, port As String, user As String, password As String) As String
             Dim b As New SqlConnectionStringBuilder() With {
                 .DataSource = BuildDataSource(server, port),
-                .InitialCatalog = AppDatabaseName,
+                .InitialCatalog = DatabaseProvisioner.AppDatabaseName,
                 .Encrypt = True,
                 .TrustServerCertificate = True,
                 .ConnectTimeout = 4,
@@ -628,6 +723,8 @@ Namespace BTA_OSG
                     Using cmd As New SqlCommand(
                         "SELECT CASE WHEN COL_LENGTH('dbo.tbl_Documents', 'FlowDirection') IS NOT NULL " &
                         "AND COL_LENGTH('dbo.tbl_Documents', 'ExternalControlNumber') IS NOT NULL " &
+                        "AND COL_LENGTH('dbo.tbl_Documents', 'RequesterGender') IS NOT NULL " &
+                        "AND COL_LENGTH('dbo.tbl_ActionDirectives', 'AssignedTo') IS NOT NULL " &
                         "AND COL_LENGTH('dbo.tbl_Users', 'CanRoute') IS NOT NULL " &
                         "AND COL_LENGTH('dbo.tbl_AuditTrail', 'RowHash') IS NOT NULL " &
                         "AND COLUMNPROPERTY(OBJECT_ID('dbo.tbl_RoutingLogs'), 'ToStatusID', 'AllowsNull') = 1 THEN 1 ELSE 0 END", conn)
@@ -659,12 +756,26 @@ Namespace BTA_OSG
             Return (AppLoginName, "")
         End Function
 
+        Friend Shared Function IsLocalServerAddress(server As String) As Boolean
+            If String.IsNullOrWhiteSpace(server) Then Return True
+            Dim s = server.Trim()
+            Return s.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) OrElse
+                   s.StartsWith(Environment.MachineName & "\", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.Equals("localhost", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.StartsWith("localhost\", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.StartsWith("127.0.0.1\", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.Equals(".", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.StartsWith(".\", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.Equals("(local)", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.StartsWith("(local)\", StringComparison.OrdinalIgnoreCase) OrElse
+                   s.StartsWith("(localdb)\", StringComparison.OrdinalIgnoreCase)
+        End Function
+
         Private Sub OfferPrepare(result As ConnectResult, message As String)
             _probeServer = result.Server
-            Dim localNames = SqlInstanceDiscovery.LocalInstanceNames()
-            Dim isLocal As Boolean = _probeServer.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) OrElse
-                                     _probeServer.StartsWith(Environment.MachineName & "\", StringComparison.OrdinalIgnoreCase)
-            If isLocal AndAlso localNames.Count > 0 Then
+            Dim isLocal = IsLocalServerAddress(_probeServer)
+            If isLocal Then
                 btnPrepare.Visible = True
                 SetStatus(message & " You can set up this server below.", CivicCalmTheme.ColorWarning)
             Else
@@ -677,27 +788,48 @@ Namespace BTA_OSG
             Dim s = AppSettings.Instance
             s.DatabaseSettings.UseSqlServer = True
             s.DatabaseSettings.ConnectionString = BuildConnectionString(server, If(port.HasValue, port.Value.ToString(), Nothing), user, pass)
-            s.PortalSettings.PortalEnabled = chkPortal.Checked
-            s.AnalyticsEnabled = chkAnalytics.Checked
-            s.PdfLinkSettings.ScansFolder = txtScansFolder.Text.Trim()
-            If chkPortal.Checked Then
-                s.PortalSettings.BaseUrl = LocalPortalBaseUrl
-                EnsurePortalBridgeKey(s)
-            End If
-            AppSettings.Save(s)
+            ApplyPortalFormFieldsAndSave(s, chkPortal.Checked)
             ShowSavedMessage(server)
             Me.DialogResult = DialogResult.OK
             Me.Close()
         End Sub
 
+        Private Sub ApplyPortalFormFieldsAndSave(s As AppSettings, portalEnabled As Boolean)
+            s.AnalyticsEnabled = chkAnalytics.Checked
+            s.PdfLinkSettings.ScansFolder = txtScansFolder.Text.Trim()
+            s.PortalSettings.PortalEnabled = portalEnabled
+            s.PortalSettings.BrevoApiKey = If(txtBrevoApiKey IsNot Nothing, txtBrevoApiKey.Text.Trim(), "")
+            s.PortalSettings.BrevoSenderEmail = If(txtBrevoSenderEmail IsNot Nothing, txtBrevoSenderEmail.Text.Trim(), "")
+            Dim senderName = If(txtBrevoSenderName IsNot Nothing, txtBrevoSenderName.Text.Trim(), "")
+            s.PortalSettings.BrevoSenderName = If(senderName.Length > 0, senderName, "BTA OSG Records Section")
+            If portalEnabled Then
+                s.PortalSettings.BaseUrl = LocalPortalBaseUrl
+                EnsurePortalBridgeKey(s)
+            End If
+            AppSettings.Save(s)
+            If portalEnabled Then
+                PortalServerManager.SyncSecretsToLocalFile(s.PortalSettings)
+                ' Restart any managed PHP child so updated bridge/mail credentials take effect immediately.
+                PortalServerManager.StopServer()
+            End If
+        End Sub
+
         ''' <summary>
         ''' An empty (or the published demo default) key would leave the intake API open to
-        ''' whoever reads the repo, so a fresh 32-byte value generates here and travels to
-        ''' the portal process through its environment automatically.
+        ''' whoever reads the repo, so adopt an existing workstation secrets.local key when
+        ''' present or generate a fresh 32-byte value so desktop and portal stay in sync.
         ''' </summary>
         Private Shared Sub EnsurePortalBridgeKey(settings As AppSettings)
             If String.IsNullOrWhiteSpace(settings.PortalSettings.BridgeKey) OrElse String.Equals(settings.PortalSettings.BridgeKey, PublishedDemoBridgeKey, StringComparison.OrdinalIgnoreCase) Then
-                settings.PortalSettings.BridgeKey = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant()
+                Dim localSecrets = PortalServerManager.LoadLocalSecrets()
+                Dim existingKey As String = Nothing
+                If localSecrets.TryGetValue("BRIDGE_SECRET_KEY", existingKey) AndAlso
+                   Not String.IsNullOrWhiteSpace(existingKey) AndAlso
+                   Not String.Equals(existingKey, PublishedDemoBridgeKey, StringComparison.OrdinalIgnoreCase) Then
+                    settings.PortalSettings.BridgeKey = existingKey
+                Else
+                    settings.PortalSettings.BridgeKey = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant()
+                End If
             End If
         End Sub
 
@@ -736,12 +868,9 @@ Namespace BTA_OSG
                                    "Run Demo Mode", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
             End If
             Dim s = AppSettings.Instance
+            Dim wasConfigured = s.IsConfigured
             s.DatabaseSettings.UseSqlServer = False
-            s.PortalSettings.PortalEnabled = True
-            s.PortalSettings.BaseUrl = LocalPortalBaseUrl
-            s.PdfLinkSettings.ScansFolder = txtScansFolder.Text.Trim()
-            EnsurePortalBridgeKey(s)
-            AppSettings.Save(s)
+            ApplyPortalFormFieldsAndSave(s, If(wasConfigured, chkPortal.Checked, True))
             ShowSavedMessage("")
             Me.DialogResult = DialogResult.OK
             Me.Close()
@@ -767,10 +896,9 @@ Namespace BTA_OSG
 
             SetBusy(True)
             SetStatus("Setting up the server: database, schema, login, and network settings...", CivicCalmTheme.ColorInfo)
-            ' The prepare target is always the local candidate discovery answered with,
-            ' and the admin connection rides shared memory, so it works even while TCP
-            ' is still disabled on a fresh Express install.
-            Dim adminConnStr = BuildAdminConnectionString(_probeServer, "")
+            ' The prepare target is the local candidate discovery answered with, or the typed server
+            Dim targetServer = If(String.IsNullOrWhiteSpace(_probeServer), If(txtServer.Text.Trim().Length > 0, txtServer.Text.Trim(), Environment.MachineName), _probeServer)
+            Dim adminConnStr = BuildAdminConnectionString(targetServer, txtPort.Text.Trim())
             Dim prepError As String = ""
             Await Task.Run(Sub()
                                Try

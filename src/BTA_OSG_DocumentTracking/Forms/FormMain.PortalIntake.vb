@@ -42,20 +42,21 @@ Namespace BTA_OSG
                 .BackColor = CivicCalmTheme.ColorSurface
             }
 
-            btnOpenPortal = CivicCalmTheme.CreateIconButton("&Open OSGPortal", "globe", margin:=New Padding(0, 6, 8, 0))
+            btnOpenPortal = CivicCalmTheme.CreateIconButton("&Open OSG Portal", "globe", margin:=New Padding(0, 6, 8, 0))
             AddHandler btnOpenPortal.Click, AddressOf OnOpenPortalClicked
 
             btnStartTunnel = CivicCalmTheme.CreateIconButton("&Cloudflare Tunnel", "cloud", margin:=New Padding(0, 6, 8, 0))
             AddHandler btnStartTunnel.Click, AddressOf OnStartTunnelClicked
 
-            btnPortalRefresh = CivicCalmTheme.CreateIconButton("&Refresh Queue", "arrow-clockwise", backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0, 6, 8, 0))
+            btnPortalRefresh = CivicCalmTheme.CreateIconButton("&Refresh Queue", "arrow-clockwise", margin:=New Padding(0, 6, 8, 0))
             AddHandler btnPortalRefresh.Click, Sub() RefreshPortalQueue()
 
-            btnPortalImportSelected = CivicCalmTheme.CreateIconButton("&Import Selected Submission", "plus", margin:=New Padding(0, 6, 16, 0))
+            btnPortalImportSelected = CivicCalmTheme.CreateIconButton("&Import Selected Submission", "plus", backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0, 6, 16, 0))
+            btnPortalImportSelected.Enabled = False
             AddHandler btnPortalImportSelected.Click, AddressOf OnImportPortalSubmission
 
             lblPortalStatus = New Label With {
-                .Text = "OSGPortal Bridge: Standby",
+                .Text = "OSG Portal Bridge: Standby",
                 .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontBody,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
@@ -80,6 +81,23 @@ Namespace BTA_OSG
                 .AllowUserToAddRows = False
             }
             DataGridStyler.ApplyCivicStyle(dgvPortalQueue)
+            dgvPortalQueue.BorderStyle = BorderStyle.None
+            Dim mnuPortal As New ContextMenuStrip()
+            mnuPortal.Items.Add("Import Selected Submission", Nothing, AddressOf OnImportPortalSubmission)
+            mnuPortal.Items.Add("Refresh Queue", Nothing, Sub() RefreshPortalQueue())
+            AddHandler mnuPortal.Opening, Sub(s, e)
+                                              mnuPortal.Items(0).Enabled = (_portalSubmissions IsNot Nothing AndAlso _portalSubmissions.Count > 0 AndAlso dgvPortalQueue.CurrentRow IsNot Nothing)
+                                          End Sub
+            dgvPortalQueue.ContextMenuStrip = mnuPortal
+            AddHandler dgvPortalQueue.CellMouseDown, Sub(s, e)
+                                                         If e.Button = MouseButtons.Right AndAlso e.RowIndex >= 0 Then
+                                                             If Not dgvPortalQueue.Rows(e.RowIndex).Selected Then
+                                                                 dgvPortalQueue.ClearSelection()
+                                                                 dgvPortalQueue.Rows(e.RowIndex).Selected = True
+                                                             End If
+                                                             dgvPortalQueue.CurrentCell = dgvPortalQueue.Rows(e.RowIndex).Cells(Math.Max(0, e.ColumnIndex))
+                                                         End If
+                                                     End Sub
             AddHandler dgvPortalQueue.CellDoubleClick, Sub(s, e)
                                                            If e.RowIndex >= 0 Then OnImportPortalSubmission(s, EventArgs.Empty)
                                                        End Sub
@@ -100,29 +118,41 @@ Namespace BTA_OSG
             viewPortalIntake.Controls.Add(tblPortal)
         End Sub
 
+        Private Sub UpdatePortalNavBadge()
+            If navButtons Is Nothing OrElse navButtons.Count <= 7 Then Return
+            Dim btnPortal = navButtons(7)
+            Dim count = If(_portalSubmissions IsNot Nothing, _portalSubmissions.Count, 0)
+            Dim nextText = If(_sidebarCollapsed, "", If(count > 0, $"Portal ({count})", "Portal Intake"))
+            Dim nextTip = If(count > 0, $"Portal Intake ({count} pending submission(s))", If(_sidebarCollapsed, "Portal Intake", Nothing))
+            If btnPortal.Text <> nextText Then btnPortal.Text = nextText
+            If Not String.Equals(tipNav.GetToolTip(btnPortal), If(nextTip, ""), StringComparison.Ordinal) Then
+                tipNav.SetToolTip(btnPortal, nextTip)
+            End If
+        End Sub
+
         Public Sub UpdatePortalIntakeBadgeAndQueue(items As List(Of PortalSubmission))
             If Me.IsDisposed Then Return
             _portalSubmissions = If(items, New List(Of PortalSubmission)())
 
-            ' Update sidebar nav button for Portal Intake (Index 7)
-            If navButtons IsNot Nothing AndAlso navButtons.Count > 7 Then
-                Dim btnPortal = navButtons(7)
-                Dim count = _portalSubmissions.Count
-                If count > 0 Then
-                    btnPortal.Text = $"Portal Intake ({count})"
-                    tipNav.SetToolTip(btnPortal, $"Portal Intake ({count} pending submission(s))")
-                Else
-                    btnPortal.Text = "Portal Intake"
-                    tipNav.SetToolTip(btnPortal, Nothing)
-                End If
-            End If
+            UpdatePortalNavBadge()
 
             ' If Portal Intake view is currently open, update its grid and status
             If activeNavIndex = 7 AndAlso dgvPortalQueue IsNot Nothing Then
                 activeViewRetry = Nothing
-                dgvPortalQueue.DataSource = Nothing
-                dgvPortalQueue.DataSource = _portalSubmissions
-                DataGridStyler.FormatPortalQueueColumns(dgvPortalQueue)
+                UiBuffering.BeginUpdate(dgvPortalQueue)
+                dgvPortalQueue.SuspendLayout()
+                Try
+                    dgvPortalQueue.DataSource = Nothing
+                    dgvPortalQueue.DataSource = _portalSubmissions
+                    DataGridStyler.FormatPortalQueueColumns(dgvPortalQueue)
+                Finally
+                    dgvPortalQueue.ResumeLayout(False)
+                    UiBuffering.EndUpdate(dgvPortalQueue)
+                End Try
+
+                If btnPortalImportSelected IsNot Nothing Then
+                    btnPortalImportSelected.Enabled = (_portalSubmissions.Count > 0)
+                End If
 
                 If _portalSubmissions.Count = 0 Then
                     lblPortalStatus.Text = "Portal Bridge: Connected (0 pending)"
@@ -160,7 +190,7 @@ Namespace BTA_OSG
                              If Me.IsDisposed Then Return
                              Me.Invoke(Sub()
                                            lblPortalStatus.Text = "Portal Bridge: Offline / Unreachable"
-                                           DataGridStyler.SetErrorState(dgvPortalQueue, lblPortalWatermark, "Unable to retrieve the external portal queue. (Alt+R or click this banner to retry)")
+                                           DataGridStyler.SetErrorState(dgvPortalQueue, lblPortalWatermark, "Unable to retrieve the external portal queue.")
                                            activeViewRetry = AddressOf RefreshPortalQueue
                                            lblStatusMessage.Text = "External portal bridge query failed."
                                        End Sub)
@@ -195,7 +225,7 @@ Namespace BTA_OSG
                     End If
                 End If
             Finally
-                btnPortalImportSelected.Enabled = True
+                btnPortalImportSelected.Enabled = (_portalSubmissions IsNot Nothing AndAlso _portalSubmissions.Count > 0)
             End Try
         End Sub
 
@@ -291,8 +321,17 @@ Namespace BTA_OSG
                 alreadyRegistered = EmbeddedDB.DataSet.Tables("Documents").Select("ExternalControlNumber = '" & submission.ControlNumber.Replace("'", "''") & "'")
             End SyncLock
             If alreadyRegistered.Length > 0 Then
-                MessageBox.Show($"Submission {submission.ControlNumber} is already in the registry as {alreadyRegistered(0)("DocCode")}.", "Already Imported", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Dim existingDocId = Convert.ToInt32(alreadyRegistered(0)("DocumentID"))
+                Dim openAns = MessageBox.Show(
+                    $"Submission {submission.ControlNumber} is already in the registry as {alreadyRegistered(0)("DocCode")}. Open its details now?",
+                    "Already Imported", MessageBoxButtons.YesNo, MessageBoxIcon.Information)
                 RefreshPortalQueue()
+                If openAns = DialogResult.Yes Then
+                    Using dlg As New FormDocumentDetail(existingDocId, Me)
+                        dlg.ShowDialog(Me)
+                    End Using
+                    RefreshActiveTabGrid()
+                End If
                 Return False
             End If
 
@@ -306,7 +345,7 @@ Namespace BTA_OSG
             Dim userId As Integer = CurrentStaffUserId()
             Dim docCode = EmbeddedDB.GenerateDocCode(submission.Category)
             Dim origin = submission.RequesterName & " (" & submission.RequesterEmail & ")"
-            Dim dest = "Office of the Secretary-General"
+            Dim dest = SectionNames.SGOffice
             Dim assignedSection = DocumentService.GetDefaultSectionForCategory(submission.Category)
             Dim lastAction = "Imported from Public Portal and routed to " & assignedSection
 
@@ -330,29 +369,34 @@ Namespace BTA_OSG
                 End Try
             End If
 
-            ' When the SQL import succeeded the SQL row (with its routing log and storage
-            ' movement) is already durable: the local row is a read-only mirror, NOT an
-            ' offline record. Marking it offline replayed it as a brand-new registration
-            ' under a fresh code, double-registering the submission in SQL.
-            EmbeddedDB.AddDocument(
-                code:=docCode,
-                docType:=submission.Category,
-                title:=submission.DocumentTitle,
-                origin:=origin,
-                dest:=dest,
-                cab:="UNFILED", shelf:="", box:="",
-                url:="",
-                status:="RECEIVED",
-                assigned:=staffName,
-                flowDirection:="INCOMING",
-                assignedSection:=assignedSection,
-                lastAction:=lastAction,
-                externalControlNumber:=submission.ControlNumber,
-                isOffline:=Not sqlImported,
-                createdByUserId:=userId,
-                requesterGender:=submission.RequesterGender)
+            If sqlImported Then
+                ' Connected import already committed the document, routing log, movement,
+                ' and audit event in SQL Server; pull the authoritative server rows rather
+                ' than inventing a disconnected local DocumentID or PendingSync audit row.
+                If Program.Coordinator IsNot Nothing Then
+                    Program.Coordinator.RefreshFromServer("Documents", "RoutingLogs", "Movements", "AuditTrail")
+                End If
+            Else
+                EmbeddedDB.AddDocument(
+                    code:=docCode,
+                    docType:=submission.Category,
+                    title:=submission.DocumentTitle,
+                    origin:=origin,
+                    dest:=dest,
+                    cab:="UNFILED", shelf:="", box:="",
+                    url:="",
+                    status:="RECEIVED",
+                    assigned:=staffName,
+                    flowDirection:="INCOMING",
+                    assignedSection:=assignedSection,
+                    lastAction:=lastAction,
+                    externalControlNumber:=submission.ControlNumber,
+                    isOffline:=True,
+                    createdByUserId:=userId,
+                    requesterGender:=submission.RequesterGender)
 
-            EmbeddedDB.LogAudit(staffName, $"Imported External Portal Submission [{submission.ControlNumber}] as {docCode} (Routed to {assignedSection})", isOffline:=True, userId:=userId)
+                EmbeddedDB.LogAudit(staffName, $"Imported External Portal Submission [{submission.ControlNumber}] as {docCode} (Routed to {assignedSection})", isOffline:=True, userId:=userId, actionType:="PORTAL_IMPORTED")
+            End If
 
             ' Acknowledged here rather than trusted from DocumentService's fire-and-forget so the
             ' result can be reported truthfully. The portal's ack is idempotent, so the extra call
@@ -392,11 +436,11 @@ Namespace BTA_OSG
         Private Async Sub OnOpenPortalClicked(sender As Object, e As EventArgs)
             Try
                 If btnOpenPortal IsNot Nothing Then btnOpenPortal.Enabled = False
-                If lblPortalStatus IsNot Nothing Then lblPortalStatus.Text = "OSGPortal: Launching..."
+                If lblPortalStatus IsNot Nothing Then lblPortalStatus.Text = "OSG Portal: Launching..."
 
                 Await PortalServerManager.EnsureRunningAndOpenAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(True)
             Catch ex As Exception
-                MessageBox.Show("Could not launch OSGPortal: " & ex.Message, "OSGPortal", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                MessageBox.Show("Could not launch OSG Portal: " & ex.Message, "OSG Portal", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Finally
                 If btnOpenPortal IsNot Nothing Then btnOpenPortal.Enabled = True
                 RefreshPortalQueue()

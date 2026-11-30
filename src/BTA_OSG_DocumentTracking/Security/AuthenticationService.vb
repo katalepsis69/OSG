@@ -18,22 +18,38 @@ Namespace BTA_OSG
 
         Public Function AuthenticateByCard(cardPublicId As String) As SessionContext
             If String.IsNullOrWhiteSpace(cardPublicId) Then Return Nothing
-            Dim cleanCardId As String = cardPublicId.Trim().ToUpperInvariant()
+            Dim cleanCardId As String = EmbeddedDB.SanitizeCardUid(cardPublicId)
+            If cleanCardId.Length = 0 Then Return Nothing
+            Dim maskedCard As String = EmbeddedDB.MaskUid(cleanCardId)
 
             Dim user As User = _userRepo.GetByCardPublicID(cleanCardId)
             If user Is Nothing Then
-                LogAudit("LOGIN_FAILURE", Nothing, Nothing, cleanCardId, False, "Card not recognized")
+                Dim ownerId As Integer? = Nothing
+                Try
+                    ownerId = _userRepo.GetCardOwnerUserId(cleanCardId)
+                    _userRepo.RecordFailedAttempt(maskedCard, ownerId, If(ownerId.HasValue, "Card revoked or inactive", "Card not recognized"), _rfidSettings.LockoutThreshold)
+                Catch
+                End Try
+                LogAudit("LOGIN_FAILURE", ownerId, Nothing, maskedCard, False, If(ownerId.HasValue, "Card revoked or inactive", "Card not recognized"))
                 Return Nothing
             End If
 
             If Not user.IsActive OrElse user.IsLocked Then
-                LogAudit("LOGIN_FAILURE", CType(user.UserID, Integer?), user.Username, cleanCardId, False, "User account inactive or locked")
+                Try
+                    _userRepo.RecordFailedAttempt(maskedCard, user.UserID, "User account inactive or locked", _rfidSettings.LockoutThreshold)
+                Catch
+                End Try
+                LogAudit("LOGIN_FAILURE", CType(user.UserID, Integer?), user.Username, maskedCard, False, "User account inactive or locked")
                 Return Nothing
             End If
 
             If user.FailedTapCount >= _rfidSettings.LockoutThreshold Then
                 _userRepo.LockUser(user.UserID)
-                LogAudit("LOGIN_FAILURE", CType(user.UserID, Integer?), user.Username, cleanCardId, False, "Account locked out due to consecutive failed attempts")
+                Try
+                    _userRepo.RecordFailedAttempt(maskedCard, user.UserID, "Account locked out threshold reached", _rfidSettings.LockoutThreshold)
+                Catch
+                End Try
+                LogAudit("LOGIN_FAILURE", CType(user.UserID, Integer?), user.Username, maskedCard, False, "Account locked out due to consecutive failed attempts")
                 Return Nothing
             End If
 

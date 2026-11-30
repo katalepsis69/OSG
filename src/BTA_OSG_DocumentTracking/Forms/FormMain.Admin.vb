@@ -46,17 +46,17 @@ Namespace BTA_OSG
                 .Margin = New Padding(0, 0, 0, 12)
             }
 
-            txtNewUserName = New TextBox With {.Width = CInt(Dpi(320.0F)), .Height = CInt(Dpi(28.0F)), .Text = "", .TabIndex = 1, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
+            txtNewUserName = New TextBox With {.Width = CInt(Dpi(320.0F)), .Height = CInt(Dpi(28.0F)), .Text = "", .PlaceholderText = "Enter staff full name", .TabIndex = 1, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
 
             cmbNewUserRole = New ComboBox With {.Width = CInt(Dpi(320.0F)), .Height = CInt(Dpi(28.0F)), .TabIndex = 2, .DropDownStyle = ComboBoxStyle.DropDownList, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk}
             cmbNewUserRole.Items.AddRange(New Object() {
                 "Administrative Staff",
                 "Section Officer / Clerk",
-                "Records Section",
-                "Secretariat",
-                "Legislative Section",
-                "Finance Section",
-                "Travel Section",
+                SectionNames.Records,
+                SectionNames.Secretariat,
+                SectionNames.Legislative,
+                SectionNames.Finance,
+                SectionNames.Travel,
                 "Secretary-General",
                 "OSG Chief",
                 "System Administrator"
@@ -66,13 +66,13 @@ Namespace BTA_OSG
 
             cmbNewUserSection = New ComboBox With {.Width = CInt(Dpi(320.0F)), .Height = CInt(Dpi(28.0F)), .TabIndex = 3, .DropDownStyle = ComboBoxStyle.DropDownList, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk}
             cmbNewUserSection.Items.AddRange(New Object() {
-                "Records Section",
-                "Secretariat",
-                "Legislative Section",
-                "Finance Section",
-                "Travel Section",
+                SectionNames.Records,
+                SectionNames.Secretariat,
+                SectionNames.Legislative,
+                SectionNames.Finance,
+                SectionNames.Travel,
                 "General Operations / Front Desk",
-                "Office of the Secretary-General",
+                SectionNames.SGOffice,
                 "ICT / Systems Administration"
             })
             cmbNewUserSection.SelectedIndex = 0
@@ -89,7 +89,7 @@ Namespace BTA_OSG
                 .Text = "Stationed at Records: Handles receiving, digitizing intake, and digital release."
             }
 
-            txtNewUserUID = New TextBox With {.Width = CInt(Dpi(320.0F)), .Height = CInt(Dpi(28.0F)), .Text = "", .TabIndex = 4, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
+            txtNewUserUID = New TextBox With {.Width = CInt(Dpi(320.0F)), .Height = CInt(Dpi(28.0F)), .Text = "", .PlaceholderText = "Tap RFID badge or enter hex UID", .TabIndex = 4, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
 
             chkCanRoute = New CheckBox With {
                 .Text = "Allow &Cross-Section Routing",
@@ -102,7 +102,7 @@ Namespace BTA_OSG
             }
 
             chkCanMove = New CheckBox With {
-                .Text = "Allow Storage Landmark &Transfers",
+                .Text = "Allow Storage Landmark Tra&nsfers",
                 .Font = CivicCalmTheme.FontBody,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .AutoSize = True,
@@ -121,19 +121,39 @@ Namespace BTA_OSG
                 .Margin = New Padding(0, 2, 0, 2)
             }
 
-            btnAddUser = CivicCalmTheme.CreateIconButton("Sa&ve User && RFID Smart Card", "floppy-disk", 18, backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0, 14, 0, 0), tabIndex:=8)
+            Dim fullBtnW = CInt(Dpi(320.0F))
+            Dim halfBtnW = CInt(Dpi(156.0F))
+
+            btnAddUser = CivicCalmTheme.CreateIconButton("Sa&ve User && RFID Smart Card", "floppy-disk", 18, backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0, 12, 0, 0), tabIndex:=8)
+            btnAddUser.AutoSize = False
+            btnAddUser.Size = New Size(fullBtnW, CInt(Dpi(36.0F)))
             AddHandler btnAddUser.Click, AddressOf OnAddUser
 
             ' The in-app unlock the office docs describe: a badge that failed its tap
             ' threshold stays locked in tbl_Users across restarts, so without this the
             ' remedy is hand-editing SQL on the server.
-            btnUnlockUser = CivicCalmTheme.CreateIconButton("&Unlock Selected Account", "lock-key", margin:=New Padding(0, 8, 0, 0), tabIndex:=9)
+            btnUnlockUser = CivicCalmTheme.CreateIconButton("&Unlock Account", "lock-key", margin:=New Padding(0, 0, 8, 0), tabIndex:=9)
+            btnUnlockUser.AutoSize = False
+            btnUnlockUser.Size = New Size(halfBtnW, CInt(Dpi(34.0F)))
             AddHandler btnUnlockUser.Click, AddressOf OnUnlockSelectedUser
 
             ' Lost-badge recovery: revocation used to exist only as a service method with no
             ' UI, so a badge reported lost stayed valid everywhere until someone edited SQL.
-            btnRevokeCard = CivicCalmTheme.CreateIconButton("Revoke Selected &Badge", "x", margin:=New Padding(0, 8, 0, 0), tabIndex:=10)
+            btnRevokeCard = CivicCalmTheme.CreateIconButton("Revoke &Badge", "x", margin:=New Padding(0), tabIndex:=10)
+            btnRevokeCard.AutoSize = False
+            btnRevokeCard.Size = New Size(halfBtnW, CInt(Dpi(34.0F)))
             AddHandler btnRevokeCard.Click, AddressOf OnRevokeSelectedCard
+
+            Dim flwAccountActions As New FlowLayoutPanel With {
+                .Width = fullBtnW,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .FlowDirection = FlowDirection.LeftToRight,
+                .WrapContents = False,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Margin = New Padding(0, 8, 0, 0)
+            }
+            flwAccountActions.Controls.AddRange(New Control() {btnUnlockUser, btnRevokeCard})
 
             pnlFormFlow.Controls.Add(lblHeader)
             pnlFormFlow.Controls.Add(New Label With {.Text = "&Full Name:", .Font = CivicCalmTheme.FontFieldLabel, .ForeColor = CivicCalmTheme.ColorInkMuted, .AutoSize = True, .Margin = New Padding(0, 6, 0, 2)})
@@ -150,28 +170,11 @@ Namespace BTA_OSG
             pnlFormFlow.Controls.Add(chkCanMove)
             pnlFormFlow.Controls.Add(chkCanSoftCopy)
             pnlFormFlow.Controls.Add(btnAddUser)
-            pnlFormFlow.Controls.Add(btnUnlockUser)
-            pnlFormFlow.Controls.Add(btnRevokeCard)
+            pnlFormFlow.Controls.Add(flwAccountActions)
 
-            Dim btnSetupWizard As New Button With {
-                .Text = "Reconfigure Station Set&up...",
-                .AutoSize = True,
-                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                .MinimumSize = New Size(0, CInt(Dpi(36.0F))),
-                .TabIndex = 11,
-                .BackColor = CivicCalmTheme.ColorWell,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .FlatStyle = FlatStyle.Flat,
-                .Font = CivicCalmTheme.FontBody,
-                .Cursor = Cursors.Hand,
-                .Margin = New Padding(0, 12, 0, 0),
-                .Image = AppAssets.GetIcon("gear", 16, CivicCalmTheme.ColorInk),
-                .ImageAlign = ContentAlignment.MiddleLeft,
-                .TextAlign = ContentAlignment.MiddleCenter,
-                .TextImageRelation = TextImageRelation.ImageBeforeText,
-                .Padding = New Padding(8, 0, 8, 0)
-            }
-            btnSetupWizard.FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
+            Dim btnSetupWizard = CivicCalmTheme.CreateIconButton("R&econfigure Station Setup...", "gear", 16, minHeight:=36, margin:=New Padding(0, 10, 0, 0), tabIndex:=11)
+            btnSetupWizard.AutoSize = False
+            btnSetupWizard.Size = New Size(fullBtnW, CInt(Dpi(36.0F)))
             AddHandler btnSetupWizard.Click, Async Sub()
                                                 If Not FormConnect.AuthorizeConfiguredChange() Then Return
                                                 Using connect As New FormConnect()
@@ -181,6 +184,7 @@ Namespace BTA_OSG
                                                     ' this session or the station reads one server and writes
                                                     ' another.
                                                     Program.ApplyStationSetup()
+                                                    SyncFeatureNavVisibility()
                                                     Await RunSqlSyncAsync()
                                                     RefreshActiveTabGrid()
                                                     lblStatusMessage.Text = If(Program.IsDatabaseConnected,
@@ -195,9 +199,20 @@ Namespace BTA_OSG
             Dim pnlGridCard As New Panel With {
                 .Dock = DockStyle.Fill,
                 .BackColor = CivicCalmTheme.ColorSurface,
-                .Padding = New Padding(12)
+                .Padding = New Padding(12),
+                .Margin = New Padding(0, 0, 0, 12)
             }
             ApplyCardBorder(pnlGridCard)
+
+            Dim lblUsersHeader As New Label With {
+                .Text = "REGISTERED USERS & RFID BADGES",
+                .UseMnemonic = False,
+                .Font = CivicCalmTheme.FontSectionHeader,
+                .ForeColor = CivicCalmTheme.ColorInk,
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .Padding = New Padding(0, 0, 0, 8)
+            }
 
             dgvUsers = New DataGridView With {
                 .Dock = DockStyle.Fill,
@@ -205,15 +220,19 @@ Namespace BTA_OSG
                 .AllowUserToAddRows = False
             }
             DataGridStyler.ApplyCivicStyle(dgvUsers)
+            dgvUsers.BorderStyle = BorderStyle.None
+            AddHandler dgvUsers.CellClick, AddressOf OnUserGridRowClick
 
             lblUsersWatermark = CreateGridWatermark(pnlGridCard)
 
             pnlGridCard.Controls.Add(dgvUsers)
+            pnlGridCard.Controls.Add(lblUsersHeader)
 
             Dim pnlSeatsCard As New Panel With {
                 .Dock = DockStyle.Fill,
                 .BackColor = CivicCalmTheme.ColorSurface,
-                .Padding = New Padding(12)
+                .Padding = New Padding(12),
+                .Margin = New Padding(0)
             }
             ApplyCardBorder(pnlSeatsCard)
 
@@ -223,7 +242,8 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontSectionHeader,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .Dock = DockStyle.Top,
-                .AutoSize = True
+                .AutoSize = True,
+                .Padding = New Padding(0, 0, 0, 8)
             }
 
             dgvSeats = New DataGridView With {
@@ -232,6 +252,7 @@ Namespace BTA_OSG
                 .AllowUserToAddRows = False
             }
             DataGridStyler.ApplyCivicStyle(dgvSeats)
+            dgvSeats.BorderStyle = BorderStyle.None
 
             lblSeatsWatermark = CreateGridWatermark(pnlSeatsCard)
 
@@ -245,6 +266,54 @@ Namespace BTA_OSG
             viewAdmin.Controls.Add(tblMain)
         End Sub
 
+        Private Sub OnUserGridRowClick(sender As Object, e As DataGridViewCellEventArgs)
+            If e.RowIndex < 0 OrElse dgvUsers.Rows(e.RowIndex).DataBoundItem Is Nothing Then Return
+            Dim row = DirectCast(dgvUsers.Rows(e.RowIndex).DataBoundItem, DataRowView).Row
+            epValidation.Clear()
+
+            Dim fullName = If(row.Table.Columns.Contains("FullName") AndAlso Not IsDBNull(row("FullName")), row("FullName").ToString(), "")
+            Dim roleVal = If(row.Table.Columns.Contains("Role") AndAlso Not IsDBNull(row("Role")), row("Role").ToString(), "")
+            Dim officeVal = If(row.Table.Columns.Contains("Office") AndAlso Not IsDBNull(row("Office")), row("Office").ToString(), "")
+            Dim uidMask = If(row.Table.Columns.Contains("RFID_UID") AndAlso Not IsDBNull(row("RFID_UID")), row("RFID_UID").ToString(), "")
+
+            txtNewUserName.Text = fullName
+
+            Dim normalizedRole = NormalizeRoleComboText(roleVal)
+            Dim roleIdx = cmbNewUserRole.Items.IndexOf(normalizedRole)
+            If roleIdx >= 0 Then cmbNewUserRole.SelectedIndex = roleIdx
+
+            If cmbNewUserSection.Enabled AndAlso Not String.IsNullOrWhiteSpace(officeVal) Then
+                Dim secIdx = cmbNewUserSection.Items.IndexOf(officeVal)
+                If secIdx >= 0 Then cmbNewUserSection.SelectedIndex = secIdx
+            End If
+
+            ' Apply the saved flags after OnRoleSelectionChanged so role presets never overwrite stored permissions.
+            If row.Table.Columns.Contains("CanRoute") AndAlso Not IsDBNull(row("CanRoute")) Then chkCanRoute.Checked = Convert.ToBoolean(row("CanRoute"))
+            If row.Table.Columns.Contains("CanMove") AndAlso Not IsDBNull(row("CanMove")) Then chkCanMove.Checked = Convert.ToBoolean(row("CanMove"))
+            If row.Table.Columns.Contains("CanSoftCopy") AndAlso Not IsDBNull(row("CanSoftCopy")) Then chkCanSoftCopy.Checked = Convert.ToBoolean(row("CanSoftCopy"))
+
+            txtNewUserUID.Text = ""
+            txtNewUserUID.PlaceholderText = If(String.IsNullOrWhiteSpace(uidMask),
+                "Tap RFID badge or enter hex UID",
+                "Tap badge to update (" & uidMask & ")")
+            ReportStatus("Loaded " & fullName & " for editing. Tap or enter the badge UID to save changes.")
+        End Sub
+
+        Private Shared Function NormalizeRoleComboText(rawRole As String) As String
+            Select Case If(rawRole, "").Trim().ToUpperInvariant()
+                Case RbacPolicy.ROLE_SG : Return "Secretary-General"
+                Case RbacPolicy.ROLE_SYSADMIN : Return "System Administrator"
+                Case RbacPolicy.ROLE_OSG_CHIEF : Return "OSG Chief"
+                Case RbacPolicy.ROLE_RECORDS : Return SectionNames.Records
+                Case RbacPolicy.ROLE_SECRETARIAT : Return SectionNames.Secretariat
+                Case RbacPolicy.ROLE_LEGISLATIVE : Return SectionNames.Legislative
+                Case RbacPolicy.ROLE_FINANCE : Return SectionNames.Finance
+                Case RbacPolicy.ROLE_TRAVEL : Return SectionNames.Travel
+                Case RbacPolicy.ROLE_ADMIN_STAFF : Return "Administrative Staff"
+                Case Else : Return rawRole
+            End Select
+        End Function
+
         Private Sub OnRoleSelectionChanged(sender As Object, e As EventArgs)
             If cmbNewUserRole.SelectedItem Is Nothing Then Return
             Dim selectedRole = cmbNewUserRole.SelectedItem.ToString()
@@ -256,23 +325,23 @@ Namespace BTA_OSG
                 Case "Section Officer / Clerk"
                     ApplyRolePreset("", "", canRoute:=True, isSectionFixed:=False)
 
-                Case "Records Section"
-                    ApplyRolePreset("Records Section", "Records Desk Officer: Authorized for intake, indexing, and official release.", canRoute:=True)
+                Case SectionNames.Records
+                    ApplyRolePreset(SectionNames.Records, "Records Desk Officer: Authorized for intake, indexing, and official release.", canRoute:=True)
 
-                Case "Secretariat"
-                    ApplyRolePreset("Secretariat", "Secretariat Officer: Regular communications intake and executive review.", canRoute:=True)
+                Case SectionNames.Secretariat
+                    ApplyRolePreset(SectionNames.Secretariat, "Secretariat Officer: Regular communications intake and executive review.", canRoute:=True)
 
-                Case "Legislative Section"
-                    ApplyRolePreset("Legislative Section", "Legislative Desk Officer: Committee reports, bill drafts, and resolution tracking.", canRoute:=True)
+                Case SectionNames.Legislative
+                    ApplyRolePreset(SectionNames.Legislative, "Legislative Desk Officer: Committee reports, bill drafts, and resolution tracking.", canRoute:=True)
 
-                Case "Finance Section"
-                    ApplyRolePreset("Finance Section", "Finance Desk Officer: Operational budgets, disbursement vouchers, and audit compliance.", canRoute:=True)
+                Case SectionNames.Finance
+                    ApplyRolePreset(SectionNames.Finance, "Finance Desk Officer: Operational budgets, disbursement vouchers, and audit compliance.", canRoute:=True)
 
-                Case "Travel Section"
-                    ApplyRolePreset("Travel Section", "Travel Desk Officer: Official mission travel orders, itineraries, and allowances.", canRoute:=True)
+                Case SectionNames.Travel
+                    ApplyRolePreset(SectionNames.Travel, "Travel Desk Officer: Official mission travel orders, itineraries, and allowances.", canRoute:=True)
 
                 Case "Secretary-General", "OSG Chief"
-                    ApplyRolePreset("Office of the Secretary-General", "Executive Leadership: Global document visibility, directives, and approvals.", canRoute:=True)
+                    ApplyRolePreset(SectionNames.SGOffice, "Executive Leadership: Global document visibility, directives, and approvals.", canRoute:=True)
 
                 Case "System Administrator"
                     ApplyRolePreset("ICT / Systems Administration", "System Administrator: User management, RFID provisioning, and audit logs.", canRoute:=True)
@@ -299,28 +368,34 @@ Namespace BTA_OSG
             If cmbNewUserSection.SelectedItem Is Nothing Then Return
             Dim sec = cmbNewUserSection.SelectedItem.ToString()
             Select Case sec
-                Case "Records Section"
+                Case SectionNames.Records
                     lblSectionNotice.Text = "Stationed at Records: Handles receiving, digitizing intake, and digital release."
-                Case "Secretariat"
+                Case SectionNames.Secretariat
                     lblSectionNotice.Text = "Stationed at Secretariat: Reviews regular communications and executive endorsements."
-                Case "Legislative Section"
+                Case SectionNames.Legislative
                     lblSectionNotice.Text = "Stationed at Legislative: Manages Parliament bills, resolutions, and committee reports."
-                Case "Finance Section"
+                Case SectionNames.Finance
                     lblSectionNotice.Text = "Stationed at Finance: Processes budget allocations, vouchers, and cash flow tracking."
-                Case "Travel Section"
+                Case SectionNames.Travel
                     lblSectionNotice.Text = "Stationed at Travel: Coordinates official mission orders and travel authorizations."
                 Case "General Operations / Front Desk"
                     lblSectionNotice.Text = "Stationed at Front Desk: General administrative support and visitor intake."
-                Case "Office of the Secretary-General"
+                Case SectionNames.SGOffice
                     lblSectionNotice.Text = "Stationed at OSG Executive Office: Direct executive assistance."
                 Case "ICT / Systems Administration"
                     lblSectionNotice.Text = "Stationed at ICT / SysAdmin: Technical systems and database administration."
             End Select
         End Sub
 
+        Private Function IsSystemAdminUser() As Boolean
+            If CurrentUser Is Nothing OrElse Not CurrentUser.Table.Columns.Contains("Role") OrElse IsDBNull(CurrentUser("Role")) Then Return False
+            Dim role = CurrentUser("Role").ToString()
+            Return role = "System Administrator" OrElse role = "SYSADMIN"
+        End Function
+
         Private Sub OnAddUser(sender As Object, e As EventArgs)
             epValidation.Clear()
-            If CurrentUser Is Nothing OrElse CurrentUser("Role").ToString() <> "System Administrator" Then
+            If Not IsSystemAdminUser() Then
                 ReportRefusal("Access Denied: System Administrator privileges required.")
                 MessageBox.Show("System Administrator Privileges Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
@@ -347,7 +422,7 @@ Namespace BTA_OSG
             End If
 
             Dim selectedRole = If(cmbNewUserRole.SelectedItem IsNot Nothing, cmbNewUserRole.SelectedItem.ToString(), "Administrative Staff")
-            Dim selectedSection = If(cmbNewUserSection.SelectedItem IsNot Nothing, cmbNewUserSection.SelectedItem.ToString(), "Records Section")
+            Dim selectedSection = If(cmbNewUserSection.SelectedItem IsNot Nothing, cmbNewUserSection.SelectedItem.ToString(), SectionNames.Records)
 
             Dim savedRole As String
             Dim savedOffice As String
@@ -374,12 +449,13 @@ Namespace BTA_OSG
                 ' pendingSync:=True: the coordinator-less fallback must still replay, like
                 ' every other offline mutator.
                 EmbeddedDB.AddUser(cleanUid, cleanName, savedRole, savedOffice, chkCanRoute.Checked, chkCanMove.Checked, chkCanSoftCopy.Checked, pendingSync:=True)
-                EmbeddedDB.LogAudit(CurrentUser("FullName").ToString(), String.Format("Registered/Updated User [{0}] Role: {1} (Desk: {2}) Privileges: [Route:{3}, Move:{4}, SoftCopy:{5}] RFID: {6}", cleanName, savedRole, savedOffice, chkCanRoute.Checked, chkCanMove.Checked, chkCanSoftCopy.Checked, maskedUid), actionType:="USER_REGISTERED")
+                EmbeddedDB.LogAudit(CurrentUser("FullName").ToString(), String.Format("Registered/Updated User [{0}] Role: {1} (Desk: {2}) Privileges: [Route:{3}, Move:{4}, SoftCopy:{5}] RFID: {6}", cleanName, savedRole, savedOffice, chkCanRoute.Checked, chkCanMove.Checked, chkCanSoftCopy.Checked, maskedUid), userId:=CurrentStaffUserId(), actionType:="USER_REGISTERED")
             End If
 
             lblStatusMessage.Text = String.Format("User Registered: {0} [{1} - {2}]", cleanName, savedRole, savedOffice)
             txtNewUserName.Text = ""
             txtNewUserUID.Text = ""
+            txtNewUserUID.PlaceholderText = "Tap RFID badge or enter hex UID"
             PopulateStaffDropdowns()
             RefreshActiveTabGrid()
         End Sub
@@ -390,7 +466,10 @@ Namespace BTA_OSG
         ''' documented recovery is hand-editing SQL on the server.
         ''' </summary>
         Private Sub OnUnlockSelectedUser(sender As Object, e As EventArgs)
-            If CurrentUser Is Nothing Then Return
+            If Not IsSystemAdminUser() Then
+                ReportRefusal("Access Denied: System Administrator privileges required.")
+                Return
+            End If
             If dgvUsers.CurrentRow Is Nothing OrElse dgvUsers.CurrentRow.DataBoundItem Is Nothing Then
                 lblStatusMessage.Text = "Select the locked account in the grid first."
                 Return
@@ -414,7 +493,7 @@ Namespace BTA_OSG
                 lblStatusMessage.Text = "Unlock failed: " & ex.Message
                 Return
             End Try
-            EmbeddedDB.LogAudit(CurrentUser("FullName").ToString(), "Unlocked user account " & fullName & " and reset its failed-tap counter.", actionType:="USER_UNLOCKED")
+            EmbeddedDB.LogAudit(CurrentUser("FullName").ToString(), "Unlocked user account " & fullName & " and reset its failed-tap counter.", userId:=CurrentStaffUserId(), actionType:="USER_UNLOCKED")
             lblStatusMessage.Text = "Account unlocked: " & fullName
             If Program.Coordinator IsNot Nothing Then Program.Coordinator.RefreshFromServer("Users")
             RefreshActiveTabGrid()
@@ -426,7 +505,10 @@ Namespace BTA_OSG
         ''' only carries cards whose RevokedAtUTC is still NULL.
         ''' </summary>
         Private Sub OnRevokeSelectedCard(sender As Object, e As EventArgs)
-            If CurrentUser Is Nothing Then Return
+            If Not IsSystemAdminUser() Then
+                ReportRefusal("Access Denied: System Administrator privileges required.")
+                Return
+            End If
             If dgvUsers.CurrentRow Is Nothing OrElse dgvUsers.CurrentRow.DataBoundItem Is Nothing Then
                 lblStatusMessage.Text = "Select the account whose badge is lost in the grid first."
                 Return
@@ -450,7 +532,7 @@ Namespace BTA_OSG
                     lblStatusMessage.Text = "No active badge found for " & fullName & "."
                     Return
                 End If
-                EmbeddedDB.LogAudit(CurrentUser("FullName").ToString(), "Revoked " & revoked.ToString() & " active badge(s) of " & fullName & ".", actionType:="RFID_REVOKED")
+                EmbeddedDB.LogAudit(CurrentUser("FullName").ToString(), "Revoked " & revoked.ToString() & " active badge(s) of " & fullName & ".", userId:=CurrentStaffUserId(), actionType:="RFID_REVOKED")
                 lblStatusMessage.Text = "Badge revoked: " & fullName & " (" & revoked.ToString() & " card(s))."
             Catch ex As Exception
                 lblStatusMessage.Text = "Revocation failed: " & ex.Message

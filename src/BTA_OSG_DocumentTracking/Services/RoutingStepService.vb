@@ -33,21 +33,21 @@ Namespace BTA_OSG
                     .StepNumber = 1,
                     .StageCode = "INTAKE",
                     .StageName = "Intake & Document Verification",
-                    .ResponsibleOffice = "Records Section",
+                    .ResponsibleOffice = SectionNames.Records,
                     .ActionRequired = "Verify digital attachments, assign control code, and log electronic intake"
                 },
                 New RoutingStep With {
                     .StepNumber = 2,
                     .StageCode = "OBLIGATION",
                     .StageName = "Obligation & Pre-Audit Processing",
-                    .ResponsibleOffice = "Finance Section",
+                    .ResponsibleOffice = SectionNames.Finance,
                     .ActionRequired = "Review budget allocation and process obligation request"
                 },
                 New RoutingStep With {
                     .StepNumber = 3,
                     .StageCode = "APPROVAL",
                     .StageName = "Executive Review & Sign-Off",
-                    .ResponsibleOffice = "Office of the Secretary-General",
+                    .ResponsibleOffice = SectionNames.SGOffice,
                     .ActionRequired = "Review and approve disbursement directive"
                 },
                 New RoutingStep With {
@@ -61,7 +61,7 @@ Namespace BTA_OSG
                     .StepNumber = 5,
                     .StageCode = "RELEASE",
                     .StageName = "Official Release & Archiving",
-                    .ResponsibleOffice = "Records Section",
+                    .ResponsibleOffice = SectionNames.Records,
                     .ActionRequired = "Issue official release and file voucher in archive"
                 }
             }
@@ -73,21 +73,21 @@ Namespace BTA_OSG
                     .StepNumber = 1,
                     .StageCode = "INTAKE",
                     .StageName = "Travel Request Intake",
-                    .ResponsibleOffice = "Records Section",
+                    .ResponsibleOffice = SectionNames.Records,
                     .ActionRequired = "Receive travel request and supporting itinerary"
                 },
                 New RoutingStep With {
                     .StepNumber = 2,
                     .StageCode = "VERIFICATION",
                     .StageName = "Travel Desk & Budget Verification",
-                    .ResponsibleOffice = "Travel Section",
+                    .ResponsibleOffice = SectionNames.Travel,
                     .ActionRequired = "Verify per diem allowances and travel fund availability"
                 },
                 New RoutingStep With {
                     .StepNumber = 3,
                     .StageCode = "APPROVAL",
                     .StageName = "Executive Authorization",
-                    .ResponsibleOffice = "Office of the Secretary-General",
+                    .ResponsibleOffice = SectionNames.SGOffice,
                     .ActionRequired = "Review and sign official travel order"
                 },
                 New RoutingStep With {
@@ -101,7 +101,7 @@ Namespace BTA_OSG
                     .StepNumber = 5,
                     .StageCode = "RELEASE",
                     .StageName = "Post-Travel Liquidation & Filing",
-                    .ResponsibleOffice = "Travel Section",
+                    .ResponsibleOffice = SectionNames.Travel,
                     .ActionRequired = "File certificate of appearance and travel liquidation"
                 }
             }
@@ -113,35 +113,35 @@ Namespace BTA_OSG
                     .StepNumber = 1,
                     .StageCode = "INTAKE",
                     .StageName = "Intake & Legislative Logging",
-                    .ResponsibleOffice = "Records Section",
+                    .ResponsibleOffice = SectionNames.Records,
                     .ActionRequired = "Log legislative measure and generate digital tracking identifier"
                 },
                 New RoutingStep With {
                     .StepNumber = 2,
                     .StageCode = "REVIEW",
                     .StageName = "Legislative Technical Review",
-                    .ResponsibleOffice = "Legislative Section",
+                    .ResponsibleOffice = SectionNames.Legislative,
                     .ActionRequired = "Substantive legal analysis and committee preparation"
                 },
                 New RoutingStep With {
                     .StepNumber = 3,
                     .StageCode = "APPROVAL",
                     .StageName = "Executive Review & Sign-Off",
-                    .ResponsibleOffice = "Office of the Secretary-General",
+                    .ResponsibleOffice = SectionNames.SGOffice,
                     .ActionRequired = "Executive review and official endorsement"
                 },
                 New RoutingStep With {
                     .StepNumber = 4,
                     .StageCode = "REFERRAL",
                     .StageName = "Plenary & Committee Referral",
-                    .ResponsibleOffice = "Legislative Section",
+                    .ResponsibleOffice = SectionNames.Legislative,
                     .ActionRequired = "Transmit to committee or calendar for plenary session"
                 },
                 New RoutingStep With {
                     .StepNumber = 5,
                     .StageCode = "RELEASE",
                     .StageName = "Gazetting & Archival",
-                    .ResponsibleOffice = "Records Section",
+                    .ResponsibleOffice = SectionNames.Records,
                     .ActionRequired = "Release official copy and archive legislative record"
                 }
             }
@@ -153,35 +153,35 @@ Namespace BTA_OSG
                     .StepNumber = 1,
                     .StageCode = "INTAKE",
                     .StageName = "Intake & Classification",
-                    .ResponsibleOffice = "Records Section",
+                    .ResponsibleOffice = SectionNames.Records,
                     .ActionRequired = "Register electronic transmittal and generate digital tracking barcode"
                 },
                 New RoutingStep With {
                     .StepNumber = 2,
                     .StageCode = "PROCESSING",
                     .StageName = "Desk Processing & Endorsement",
-                    .ResponsibleOffice = "Secretariat",
+                    .ResponsibleOffice = SectionNames.Secretariat,
                     .ActionRequired = "Review communication and draft executive endorsement"
                 },
                 New RoutingStep With {
                     .StepNumber = 3,
                     .StageCode = "APPROVAL",
                     .StageName = "Executive Action & Directive",
-                    .ResponsibleOffice = "Office of the Secretary-General",
+                    .ResponsibleOffice = SectionNames.SGOffice,
                     .ActionRequired = "Review communication and issue executive directive"
                 },
                 New RoutingStep With {
                     .StepNumber = 4,
                     .StageCode = "DISPATCH",
                     .StageName = "Transmittal & Dispatch",
-                    .ResponsibleOffice = "Records Section",
+                    .ResponsibleOffice = SectionNames.Records,
                     .ActionRequired = "Transmit official communication to destination office"
                 },
                 New RoutingStep With {
                     .StepNumber = 5,
                     .StageCode = "ARCHIVE",
-                    .StageName = "Central Archival",
-                    .ResponsibleOffice = "Records Section",
+                    .StageName = SectionNames.Archival,
+                    .ResponsibleOffice = SectionNames.Records,
                     .ActionRequired = "File official electronic record in OSG digital records archive"
                 }
             }
@@ -216,7 +216,7 @@ Namespace BTA_OSG
                     ' (resubmit, route to SG) moves the station to the executive step.
                     If doc.AssignedSection IsNot Nothing AndAlso
                        (doc.AssignedSection.Equals("Secretary-General", StringComparison.OrdinalIgnoreCase) OrElse
-                        doc.AssignedSection.Equals("Office of the Secretary-General", StringComparison.OrdinalIgnoreCase)) Then
+                        doc.AssignedSection.Equals(SectionNames.SGOffice, StringComparison.OrdinalIgnoreCase)) Then
                         currentStepNumber = 3
                     Else
                         currentStepNumber = 2
@@ -235,7 +235,7 @@ Namespace BTA_OSG
                         currentStepNumber = 4
                     ElseIf doc.AssignedSection = "Secretary-General" Then
                         currentStepNumber = 3
-                    ElseIf doc.AssignedSection = "Records Section" AndAlso doc.LastActionTaken IsNot Nothing AndAlso doc.LastActionTaken.IndexOf("Released", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    ElseIf doc.AssignedSection = SectionNames.Records AndAlso doc.LastActionTaken IsNot Nothing AndAlso doc.LastActionTaken.IndexOf("Released", StringComparison.OrdinalIgnoreCase) >= 0 Then
                         currentStepNumber = 5
                     Else
                         currentStepNumber = 2

@@ -10,6 +10,7 @@ Imports System.Text
 Imports System.Text.Json
 Imports System.Threading.Tasks
 Imports System.Linq
+Imports System.Globalization
 
 Namespace BTA_OSG
     ''' <summary>
@@ -88,13 +89,7 @@ Namespace BTA_OSG
                                             subItem.RequesterGender = item.GetProperty("requester_gender").GetString()
                                         End If
                                         If item.TryGetProperty("created_at", Nothing) Then
-                                            Dim dateStr = item.GetProperty("created_at").GetString()
-                                            Dim parsedDate As DateTime
-                                            If DateTime.TryParse(dateStr, parsedDate) Then
-                                                subItem.CreatedAt = parsedDate
-                                            Else
-                                                subItem.CreatedAt = DateTime.UtcNow
-                                            End If
+                                            subItem.CreatedAt = ParsePortalTimestamp(item.GetProperty("created_at").GetString())
                                         End If
 
                                         list.Add(subItem)
@@ -109,6 +104,20 @@ Namespace BTA_OSG
             End Try
 
             Return list
+        End Function
+
+        ''' <summary>
+        ''' The portal stores created_at in UTC (lib/db.php forces the timezone).
+        ''' Parse as UTC and hand back a local wall clock so the connected import
+        ''' stamps the same basis the offline import does (DateTime.Now).
+        ''' </summary>
+        Friend Shared Function ParsePortalTimestamp(dateStr As String) As DateTime
+            Dim parsed As DateTime
+            If DateTime.TryParse(dateStr, CultureInfo.InvariantCulture,
+                                 DateTimeStyles.AssumeUniversal Or DateTimeStyles.AdjustToUniversal, parsed) Then
+                Return parsed.ToLocalTime()
+            End If
+            Return DateTime.Now
         End Function
 
         Public Async Function AcknowledgeImportAsync(controlNumber As String) As Task(Of Boolean) Implements IPortalBridge.AcknowledgeImportAsync
@@ -153,7 +162,7 @@ Namespace BTA_OSG
             End Try
         End Function
 
-        Public Async Function PushPublicStatusAsync(controlNumber As String, publicStatus As String) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
+        Public Async Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
             If Not _settings.PortalEnabled OrElse String.IsNullOrWhiteSpace(_settings.BaseUrl) Then
                 Return True
             End If
@@ -164,15 +173,65 @@ Namespace BTA_OSG
 
             Try
                 Dim requestUrl = $"{_settings.BaseUrl.TrimEnd("/"c)}/api/status.php"
-                Dim payload = JsonSerializer.Serialize(New Dictionary(Of String, String) From {
+                Dim body As New Dictionary(Of String, String) From {
                     {"control_number", controlNumber},
                     {"public_status", publicStatus}
-                })
+                }
+                If Not String.IsNullOrWhiteSpace(releaseUrl) Then
+                    body("release_url") = releaseUrl.Trim()
+                End If
+                Dim payload = JsonSerializer.Serialize(body)
                 Return Await PostJsonForSuccessAsync(requestUrl, payload, $"Status push failed for {controlNumber} ({publicStatus})").ConfigureAwait(False)
             Catch ex As Exception
                 LogWarning($"Exception pushing public status for {controlNumber}: {ex.Message}")
                 Return False
             End Try
+        End Function
+
+        Public Async Function UploadReleasePdfAsync(controlNumber As String, filePath As String) As Task(Of String) Implements IPortalBridge.UploadReleasePdfAsync
+            If Not _settings.PortalEnabled OrElse String.IsNullOrWhiteSpace(_settings.BaseUrl) Then
+                Return ""
+            End If
+            If String.IsNullOrWhiteSpace(controlNumber) OrElse String.IsNullOrWhiteSpace(filePath) OrElse Not System.IO.File.Exists(filePath) Then
+                Return ""
+            End If
+
+            Try
+                Dim requestUrl = $"{_settings.BaseUrl.TrimEnd("/"c)}/api/upload.php"
+                Using content = New MultipartFormDataContent()
+                    content.Add(New StringContent(controlNumber.Trim(), Encoding.UTF8), "control_number")
+                    Dim bytes = System.IO.File.ReadAllBytes(filePath)
+                    Dim fileContent = New ByteArrayContent(bytes)
+                    fileContent.Headers.ContentType = New MediaTypeHeaderValue("application/pdf")
+                    content.Add(fileContent, "file", System.IO.Path.GetFileName(filePath))
+
+                    Using request = New HttpRequestMessage(HttpMethod.Post, requestUrl)
+                        AttachHeaders(request)
+                        request.Content = content
+
+                        Using response = Await _httpClient.SendAsync(request).ConfigureAwait(False)
+                            If Not response.IsSuccessStatusCode Then
+                                LogWarning($"PDF release upload failed for {controlNumber} with HTTP {CInt(response.StatusCode)}.")
+                                Return ""
+                            End If
+
+                            Dim json = Await response.Content.ReadAsStringAsync().ConfigureAwait(False)
+                            Using doc = JsonDocument.Parse(json)
+                                Dim root = doc.RootElement
+                                If root.TryGetProperty("success", Nothing) AndAlso root.GetProperty("success").GetBoolean() Then
+                                    Dim relProp As JsonElement = Nothing
+                                    If root.TryGetProperty("release_url", relProp) Then
+                                        Return If(relProp.GetString(), "")
+                                    End If
+                                End If
+                            End Using
+                        End Using
+                    End Using
+                End Using
+            Catch ex As Exception
+                LogWarning($"Exception uploading PDF release for {controlNumber}: {ex.Message}")
+            End Try
+            Return ""
         End Function
 
         ''' <summary>

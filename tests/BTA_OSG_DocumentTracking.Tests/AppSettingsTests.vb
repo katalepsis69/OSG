@@ -123,12 +123,9 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
-        Public Sub FormLogin_ListsEnrolledBadges()
-            ' The list is the only visible credential input on the login window, so an enrolled
-            ' officer has to appear in it with no setting to switch it on.
-            EmbeddedDB.Initialize()
-            EmbeddedDB.AddUser("LISTING001", "Listing Probe Officer", "Records Section", "Records Section")
-
+        Public Sub FormLogin_RequiresPhysicalTapNoMockDropdown()
+            ' Production security: the login window takes physical RFID card taps only, with no
+            ' on-screen dropdown to bypass the reader.
             Using dlg As New FormLogin()
                 Dim boxes As New List(Of TextBox)()
                 FindControls(dlg, boxes)
@@ -136,10 +133,37 @@ Namespace BTA_OSG.Tests
 
                 Dim combos As New List(Of ComboBox)()
                 FindControls(dlg, combos)
-                Assert.AreEqual(1, combos.Count, "the login window offers one badge list")
-                Dim captions = combos(0).Items.Cast(Of Object)().Select(Function(item) item.ToString()).ToList()
-                Assert.IsTrue(captions.Any(Function(c) c.Contains("Listing Probe Officer")), "an enrolled officer is listed")
+                Assert.AreEqual(0, combos.Count, "the login window offers no mock dropdown list")
+
+                Dim buttons As New List(Of Button)()
+                FindControls(dlg, buttons)
+                For Each b In buttons
+                    Assert.IsTrue(b.Bottom <= dlg.ClientSize.Height, $"button {b.Text} must not clip past ClientSize.Height")
+                Next
             End Using
+        End Sub
+
+        <TestMethod>
+        Public Sub FormLogin_DemoMode_AllowsBothOnScreenPickerAndPhysicalScanAndFitsWithoutClipping()
+            Dim prevUseSql = AppSettings.Instance.DatabaseSettings.UseSqlServer
+            Try
+                AppSettings.Instance.DatabaseSettings.UseSqlServer = False
+                Using dlg As New FormLogin()
+                    Dim combos As New List(Of ComboBox)()
+                    FindControls(dlg, combos)
+                    Assert.AreEqual(1, combos.Count, "demo mode must offer the on-screen staff selector alongside wedge scanning")
+                    Assert.IsTrue(dlg.KeyPreview, "demo mode must still keep KeyPreview enabled for physical card scanning")
+
+                    Dim buttons As New List(Of Button)()
+                    FindControls(dlg, buttons)
+                    Assert.AreEqual(2, buttons.Count, "Sign in and Cancel buttons must exist")
+                    For Each b In buttons
+                        Assert.IsTrue(b.Bottom <= dlg.ClientSize.Height, $"button {b.Text} must not clip vertically")
+                    Next
+                End Using
+            Finally
+                AppSettings.Instance.DatabaseSettings.UseSqlServer = prevUseSql
+            End Try
         End Sub
 
         <TestMethod>

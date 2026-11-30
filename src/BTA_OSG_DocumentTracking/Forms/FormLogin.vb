@@ -12,186 +12,207 @@ Namespace BTA_OSG
     Public Class FormLogin
         Inherits Form
 
+        Private NotInheritable Class DemoAccountOption
+            Public ReadOnly DisplayText As String
+            Public ReadOnly CardUid As String
+
+            Public Sub New(displayText As String, cardUid As String)
+                Me.DisplayText = displayText
+                Me.CardUid = cardUid
+            End Sub
+
+            Public Overrides Function ToString() As String
+                Return DisplayText
+            End Function
+        End Class
+
         <System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)>
         Public Property ScannedUID As String = ""
 
-        ' The audit trail must not claim a physical tap for a badge chosen from the list.
         <System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)>
         Public Property PickedOnScreen As Boolean = False
 
         Private lblScanStatus As Label
-        Private cmbBadge As ComboBox
+        Private cmbDemoAccount As ComboBox
         Private btnSignIn As Button
         Private btnCancel As Button
+        Private pnlOuter As TableLayoutPanel
         Private ReadOnly _wedgeBuffer As New StringBuilder()
         Private _awaitingSetupBadge As Boolean = False
+        Private _allowDemoPicker As Boolean = False
         Private _idleStatusText As String = ""
 
         Public Sub New()
+            _allowDemoPicker = Not AppSettings.Instance.DatabaseSettings.UseSqlServer
             InitializeForm()
         End Sub
 
         Private Sub InitializeForm()
             AppAssets.ApplyFormIcon(Me)
             Me.Text = "OSG RFID Smart Card Authentication Tap Scanner"
-            Me.Size = New Size(500, 372)
-            Me.MinimumSize = New Size(480, 352)
             Me.StartPosition = FormStartPosition.CenterParent
             Me.FormBorderStyle = FormBorderStyle.FixedDialog
             Me.MaximizeBox = False
             Me.MinimizeBox = False
             Me.BackColor = CivicCalmTheme.ColorCanvas
             Me.Font = CivicCalmTheme.FontBody
-            ' The reader is a keyboard wedge with no text box to land in any more, so the form
-            ' itself collects the keystrokes.
+            ' The reader is a keyboard wedge, so KeyPreview captures card reads regardless of focused control.
             Me.KeyPreview = True
             AddHandler Me.KeyPress, AddressOf OnFormKeyPress
 
-            Dim pnlOuter As New TableLayoutPanel With {
+            pnlOuter = New TableLayoutPanel With {
                 .Dock = DockStyle.Fill,
                 .ColumnCount = 1,
-                .RowCount = 4,
+                .RowCount = 3,
                 .Padding = New Padding(20)
             }
-            pnlOuter.RowStyles.Add(New RowStyle(SizeType.Absolute, 140.0F))
-            pnlOuter.RowStyles.Add(New RowStyle(SizeType.Absolute, 34.0F))
-            pnlOuter.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-            pnlOuter.RowStyles.Add(New RowStyle(SizeType.Absolute, 32.0F))
+            pnlOuter.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+            pnlOuter.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            pnlOuter.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            pnlOuter.RowStyles.Add(New RowStyle(SizeType.AutoSize))
 
-            ' Top Card: Scanner instructions and status
+            ' Top Card: Scanner instructions, status, and optional demo account selector
             Dim pnlCard As New Panel With {
-                .Dock = DockStyle.Fill,
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .Padding = New Padding(16),
-                .Margin = New Padding(0, 0, 0, 12)
+                .Margin = New Padding(0)
             }
+            AddHandler pnlCard.Paint, Sub(s, e)
+                                          ControlPaint.DrawBorder(e.Graphics, pnlCard.ClientRectangle, CivicCalmTheme.ColorBorder, ButtonBorderStyle.Solid)
+                                      End Sub
 
             Dim tblCardContent As New TableLayoutPanel With {
-                .Dock = DockStyle.Fill,
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 .ColumnCount = 2,
                 .RowCount = 1,
                 .BackColor = CivicCalmTheme.ColorSurface
             }
-            tblCardContent.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 74.0F))
+            tblCardContent.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 76.0F))
             tblCardContent.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            tblCardContent.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+            tblCardContent.RowStyles.Add(New RowStyle(SizeType.AutoSize))
 
             Dim picLoginLogo = AppAssets.CreateLogoPictureBox(64)
-            picLoginLogo.Anchor = AnchorStyles.Left
-            picLoginLogo.Margin = New Padding(0, 0, 10, 0)
+            picLoginLogo.Anchor = AnchorStyles.Left Or AnchorStyles.Top
+            picLoginLogo.Margin = New Padding(0, 2, 12, 0)
 
-            Dim pnlCardText As New Panel With {
-                .Dock = DockStyle.Fill,
-                .BackColor = CivicCalmTheme.ColorSurface
+            Dim tblCardText As New TableLayoutPanel With {
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .ColumnCount = 1,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Margin = New Padding(0)
             }
+            tblCardText.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
 
+            Dim rowIdx As Integer = 0
             Dim lblIcon As New Label With {
                 .Text = "RFID BADGE SCANNER : ACTIVE",
                 .ForeColor = CivicCalmTheme.ColorPrimary,
                 .Font = CivicCalmTheme.FontSectionHeader,
-                .Dock = DockStyle.Top,
-                .Height = 24
+                .AutoSize = True,
+                .Margin = New Padding(0, 0, 0, 6)
             }
+            tblCardText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            tblCardText.Controls.Add(lblIcon, 0, rowIdx)
+            rowIdx += 1
+
+            _idleStatusText = If(_allowDemoPicker,
+                "Demo mode: scan your RFID badge on the reader or choose a staff account below.",
+                "Ready to sign in. Please tap your physical RFID smart card badge on the reader.")
 
             lblScanStatus = New Label With {
-                .Text = "Ready to sign in. Tap your RFID card on the reader," & vbCrLf & "or pick your enrolled badge from the list" & vbCrLf & "and press Sign in.",
+                .Text = _idleStatusText,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .Font = CivicCalmTheme.FontBody,
-                .Dock = DockStyle.Fill,
-                .TextAlign = ContentAlignment.MiddleLeft
+                .AutoSize = True,
+                .MaximumSize = New Size(370, 0),
+                .Margin = New Padding(0, 0, 0, 4)
             }
-            _idleStatusText = lblScanStatus.Text
+            tblCardText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            tblCardText.Controls.Add(lblScanStatus, 0, rowIdx)
+            rowIdx += 1
 
-            pnlCardText.Controls.Add(lblScanStatus)
-            pnlCardText.Controls.Add(lblIcon)
+            ' Office SQL mode enforces physical RFID taps only; demo mode enables both card scanning and on-screen selection.
+            If _allowDemoPicker Then
+                Dim lblDemoAccount As New Label With {
+                    .Text = "Demo account (tap or click to select):",
+                    .Font = CivicCalmTheme.FontFieldLabel,
+                    .ForeColor = CivicCalmTheme.ColorInk,
+                    .AutoSize = True,
+                    .Margin = New Padding(0, 10, 0, 4)
+                }
+                tblCardText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+                tblCardText.Controls.Add(lblDemoAccount, 0, rowIdx)
+                rowIdx += 1
+
+                cmbDemoAccount = New ComboBox With {
+                    .DropDownStyle = ComboBoxStyle.DropDownList,
+                    .Dock = DockStyle.Top,
+                    .Font = CivicCalmTheme.FontBody,
+                    .BackColor = CivicCalmTheme.ColorSurface,
+                    .ForeColor = CivicCalmTheme.ColorInk,
+                    .Margin = New Padding(0, 0, 0, 2),
+                    .TabIndex = 0
+                }
+                PopulateDemoAccounts()
+                AddHandler cmbDemoAccount.DropDownClosed, Sub() btnSignIn?.Focus()
+                tblCardText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+                tblCardText.Controls.Add(cmbDemoAccount, 0, rowIdx)
+            End If
 
             tblCardContent.Controls.Add(picLoginLogo, 0, 0)
-            tblCardContent.Controls.Add(pnlCardText, 1, 0)
+            tblCardContent.Controls.Add(tblCardText, 1, 0)
             pnlCard.Controls.Add(tblCardContent)
-
-            ' The station lists the identities it actually holds and signs in the one picked.
-            ' A physical reader is still first class: it is a keyboard wedge, so its keystrokes
-            ' collect in the form buffer below, and a tap's trailing Enter submits the tapped
-            ' card in preference to whatever is highlighted.
-            Dim pnlPick As New TableLayoutPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 2,
-                .RowCount = 1,
-                .Margin = New Padding(0, 4, 0, 0)
-            }
-            pnlPick.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 92.0F))
-            pnlPick.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            pnlPick.RowStyles.Add(New RowStyle(SizeType.Absolute, 28.0F))
-
-            Dim lblPick As New Label With {
-                .Text = "Sign in &as:",
-                .Font = CivicCalmTheme.FontFieldLabel,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .Dock = DockStyle.Fill,
-                .TextAlign = ContentAlignment.MiddleLeft,
-                .Margin = New Padding(0, 0, 6, 0)
-            }
-            cmbBadge = New ComboBox With {
-                .Dock = DockStyle.Fill,
-                .DropDownStyle = ComboBoxStyle.DropDownList,
-                .Font = CivicCalmTheme.FontBody,
-                .BackColor = CivicCalmTheme.ColorSurface,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .FlatStyle = FlatStyle.Flat,
-                .Margin = New Padding(0, 2, 0, 2),
-                .TabIndex = 0
-            }
-            pnlPick.Controls.Add(lblPick, 0, 0)
-            pnlPick.Controls.Add(cmbBadge, 1, 0)
-            PopulateEnrolledBadges()
 
             Dim flwActions As New FlowLayoutPanel With {
                 .Dock = DockStyle.Top,
                 .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 .FlowDirection = FlowDirection.RightToLeft,
                 .WrapContents = False,
-                .Margin = New Padding(0, 8, 0, 0)
+                .Padding = New Padding(0, 14, 0, 4),
+                .Margin = New Padding(0)
             }
-            btnSignIn = CivicCalmTheme.CreateIconButton("&Sign in", "identification-card", backColor:=CivicCalmTheme.ColorPrimary, tabIndex:=1)
+            btnSignIn = CivicCalmTheme.CreateIconButton("&Sign in", "identification-card", backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0), tabIndex:=1)
             AddHandler btnSignIn.Click, Sub() OnSignIn()
 
-            btnCancel = CivicCalmTheme.CreateIconButton("&Cancel", "x", 14, tabIndex:=2)
+            btnCancel = CivicCalmTheme.CreateIconButton("&Cancel", "x", 14, margin:=New Padding(0, 0, 10, 0), tabIndex:=2)
             AddHandler btnCancel.Click, Sub()
                                             Me.DialogResult = DialogResult.Cancel
                                             Me.Close()
                                         End Sub
-            ' RightToLeft flow places the first control at the right edge, so the primary
-            ' action sits furthest right and Cancel never takes an accidental click.
             flwActions.Controls.AddRange(New Control() {btnSignIn, btnCancel})
 
-            ' DESIGN 5.3: Enter is the only submit key the reader sends, so it belongs to Sign
-            ' in. Focus starts there because a focused button handles Enter itself, which would
-            ' otherwise let a dropdown steal the tap.
             Me.AcceptButton = btnSignIn
             Me.CancelButton = btnCancel
 
             pnlOuter.Controls.Add(pnlCard, 0, 0)
-            pnlOuter.Controls.Add(pnlPick, 0, 1)
-            pnlOuter.Controls.Add(flwActions, 0, 2)
+            pnlOuter.Controls.Add(flwActions, 0, 1)
 
             Dim lnkSetup As New LinkLabel With {
                 .Text = If(AppSettings.Instance.IsConfigured AndAlso Not AppSettings.Instance.DatabaseSettings.UseSqlServer,
                            "Connect to the Office Server (Station Setup)",
                            "Station Setup & Connection Settings"),
+                .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontMicrocopy,
                 .LinkColor = CivicCalmTheme.ColorPrimary,
                 .ActiveLinkColor = CivicCalmTheme.ColorInfo,
                 .VisitedLinkColor = CivicCalmTheme.ColorPrimary,
-                .Dock = DockStyle.Fill,
+                .Dock = DockStyle.Top,
+                .Height = 26,
                 .TextAlign = ContentAlignment.MiddleCenter,
                 .Cursor = Cursors.Hand,
+                .Margin = New Padding(0, 6, 0, 0),
+                .TabIndex = 3,
                 .TabStop = True
             }
             AddHandler lnkSetup.LinkClicked, Sub()
-                ' A configured workstation must not let a logged-out user rewrite the SQL
-                ' connection, reader kind, or portal switch; first-run stays open. The
-                ' authorizing badge is answered right here rather than in a second dialog, so
-                ' one card never feeds two stacked modals at once.
                 If Not AppSettings.Instance.IsConfigured Then
                     OpenStationSetup()
                     Return
@@ -199,41 +220,70 @@ Namespace BTA_OSG
                 _awaitingSetupBadge = True
                 _wedgeBuffer.Clear()
                 btnSignIn.Focus()
-                lblScanStatus.Text = "Tap your System Administrator badge, or pick it from the list, to open Station Setup."
+                lblScanStatus.Text = If(_allowDemoPicker,
+                    "Tap a System Administrator badge or select an administrator above and press Sign in.",
+                    "Tap your System Administrator badge to open Station Setup.")
             End Sub
 
-            pnlOuter.Controls.Add(lnkSetup, 0, 3)
-
+            pnlOuter.Controls.Add(lnkSetup, 0, 2)
             Me.Controls.Add(pnlOuter)
-            ' Focus on Sign in so the reader's trailing Enter submits the tap, and so a stray
-            ' keystroke cannot open the dropdown while a card is being read.
+
+            ' Size ClientSize to the preferred content height so buttons and footer never clip across DPI scales.
+            Const targetClientWidth As Integer = 520
+            Me.ClientSize = New Size(targetClientWidth, 280)
+            Dim preferred = pnlOuter.GetPreferredSize(New Size(targetClientWidth, 0))
+            Dim targetClientHeight = Math.Max(If(_allowDemoPicker, 290, 232), preferred.Height + 6)
+            Me.ClientSize = New Size(targetClientWidth, targetClientHeight)
+            Me.MinimumSize = Me.Size
             Me.ActiveControl = btnSignIn
         End Sub
 
-        Protected Overrides Sub OnShown(e As EventArgs)
-            MyBase.OnShown(e)
-            PopulateEnrolledBadges()
+        Private Sub PopulateDemoAccounts()
+            If cmbDemoAccount Is Nothing Then Return
+            cmbDemoAccount.Items.Clear()
+            Dim usersTable = EmbeddedDB.DataSet.Tables("Users")
+            If usersTable IsNot Nothing Then
+                Dim activeRows = usersTable.Select("IsActive = True", "FullName ASC")
+                For Each row In activeRows
+                    Dim uid = If(row.Table.Columns.Contains("RFID_UID") AndAlso Not IsDBNull(row("RFID_UID")), row("RFID_UID").ToString(), "")
+                    If String.IsNullOrWhiteSpace(uid) Then Continue For
+                    Dim fullName = If(Not IsDBNull(row("FullName")), row("FullName").ToString(), "Staff")
+                    Dim role = If(Not IsDBNull(row("Role")), row("Role").ToString(), "")
+                    Dim label = $"{fullName} - {role} ({EmbeddedDB.MaskUid(uid)})"
+                    cmbDemoAccount.Items.Add(New DemoAccountOption(label, uid))
+                Next
+            End If
+            If cmbDemoAccount.Items.Count > 0 Then
+                cmbDemoAccount.SelectedIndex = 0
+                cmbDemoAccount.Enabled = True
+            Else
+                cmbDemoAccount.Items.Add(New DemoAccountOption("(No enrolled staff accounts yet)", ""))
+                cmbDemoAccount.SelectedIndex = 0
+                cmbDemoAccount.Enabled = False
+            End If
         End Sub
 
-        ''' <summary>
-        ''' Enter and the Sign in button share this. A card that was just read wins over the
-        ''' highlighted list entry, because the reader's keystrokes arrive seconds before the
-        ''' operator gets to the button.
-        ''' </summary>
         Private Sub OnSignIn()
-            Dim tapped = _wedgeBuffer.ToString()
+            Dim tapped = _wedgeBuffer.ToString().Trim()
             _wedgeBuffer.Clear()
-            If tapped.Trim().Length > 0 Then
-                SubmitUID(tapped)
+
+            Dim treatAsScan = tapped.Length > 0 AndAlso (Not _allowDemoPicker OrElse tapped.Length >= 4 OrElse cmbDemoAccount Is Nothing OrElse Not cmbDemoAccount.Focused)
+            If treatAsScan Then
+                SubmitUID(tapped, pickedOnScreen:=False)
                 Return
             End If
 
-            Dim choice = TryCast(cmbBadge.SelectedItem, BadgeChoice)
-            If choice Is Nothing Then
-                lblScanStatus.Text = "Pick a badge from the list, or tap a card on the reader."
+            If _allowDemoPicker AndAlso cmbDemoAccount IsNot Nothing Then
+                Dim chosen = TryCast(cmbDemoAccount.SelectedItem, DemoAccountOption)
+                If chosen IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(chosen.CardUid) Then
+                    SubmitUID(chosen.CardUid, pickedOnScreen:=True)
+                    Return
+                End If
+                lblScanStatus.Text = "No enrolled demo account selected. Tap a physical RFID card or connect to the office server."
                 Return
             End If
-            SubmitUID(choice.Uid, pickedOnScreen:=True)
+
+            lblScanStatus.Text = "Please tap your physical RFID card on the reader."
         End Sub
 
         Private Sub OnFormKeyPress(sender As Object, e As KeyPressEventArgs)
@@ -241,62 +291,19 @@ Namespace BTA_OSG
             If Not Char.IsControl(e.KeyChar) Then _wedgeBuffer.Append(e.KeyChar)
         End Sub
 
-        ''' <summary>
-        ''' Lists who may sign in on this station, taken from the store it authenticates against:
-        ''' the mirrored SQL identities in office mode, the local cache otherwise. Both arrive in
-        ''' the same cache table, so there is one list to build and nothing to keep in step.
-        ''' </summary>
-        Private Sub PopulateEnrolledBadges()
-            Dim previous = If(TryCast(cmbBadge.SelectedItem, BadgeChoice), Nothing)?.Uid
-            cmbBadge.BeginUpdate()
-            Try
-                cmbBadge.Items.Clear()
-                If EmbeddedDB.DataSet.Tables.Contains("Users") Then
-                    Dim dt = EmbeddedDB.DataSet.Tables("Users")
-                    For Each row As DataRow In dt.Select("", "FullName ASC")
-                        Dim uid = If(row.Table.Columns.Contains("RFID_UID"), row("RFID_UID").ToString(), "")
-                        If uid.Length = 0 OrElse IsDBNull(row("FullName")) Then Continue For
-                        Dim role = If(row.Table.Columns.Contains("Role"), row("Role").ToString(), "")
-                        Dim caption = row("FullName").ToString()
-                        If role.Length > 0 Then caption &= " (" & role & ")"
-                        cmbBadge.Items.Add(New BadgeChoice With {.Uid = uid, .Caption = caption})
-                    Next
-                End If
-
-                If previous IsNot Nothing Then
-                    Dim keep = cmbBadge.Items.Cast(Of BadgeChoice)().FirstOrDefault(Function(c) c.Uid = previous)
-                    If keep IsNot Nothing Then
-                        cmbBadge.SelectedItem = keep
-                    Else
-                        cmbBadge.SelectedIndex = -1
-                    End If
-                ElseIf cmbBadge.Items.Count > 0 Then
-                    ' A station with exactly one identity should need one keypress, not two.
-                    cmbBadge.SelectedIndex = 0
-                End If
-            Finally
-                cmbBadge.EndUpdate()
-            End Try
-        End Sub
-
         Private Sub SubmitUID(uid As String, Optional pickedOnScreen As Boolean = False)
-            ' Readers pad the card ID with control characters; they must never reach the lookup.
-            Dim cleanUid = New String(uid.Where(Function(c) Not Char.IsControl(c)).ToArray()).Trim().ToUpperInvariant()
+            Dim cleanUid = EmbeddedDB.SanitizeCardUid(uid)
             If cleanUid.Length = 0 Then Return
-            PickedOnScreen = pickedOnScreen
+            Me.PickedOnScreen = pickedOnScreen
             _wedgeBuffer.Clear()
 
             If _awaitingSetupBadge Then
                 _awaitingSetupBadge = False
-                Dim gateUser = EmbeddedDB.AuthenticateRFID(cleanUid)
-                If gateUser Is Nothing Then
-                    MessageBox.Show("Unrecognized card. Station setup requires a System Administrator badge.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                ElseIf gateUser("Role").ToString() = "System Administrator" OrElse gateUser("Role").ToString() = "SYSADMIN" Then
-                    EmbeddedDB.LogAudit(gateUser("FullName").ToString(), "Authorized station setup change", actionType:="SETUP_AUTHORIZED")
+                Dim auth = FormConnect.AuthorizeSetupBadge(cleanUid)
+                If auth.Authorized Then
                     OpenStationSetup()
                 Else
-                    EmbeddedDB.LogAudit(gateUser("FullName").ToString(), "Denied station setup change (role: " & gateUser("Role").ToString() & ")", actionType:="SETUP_DENIED")
-                    MessageBox.Show("Only a System Administrator may change station configuration.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    MessageBox.Show(auth.Message, auth.Title, MessageBoxButtons.OK, auth.Icon)
                 End If
                 lblScanStatus.Text = _idleStatusText
                 Return
@@ -310,19 +317,12 @@ Namespace BTA_OSG
             Using connect As New FormConnect()
                 If connect.ShowDialog(Me) = DialogResult.OK Then
                     Program.ApplyStationSetup()
-                    lblScanStatus.Text = "Settings updated. Ready to scan physical RFID card."
+                    _allowDemoPicker = Not AppSettings.Instance.DatabaseSettings.UseSqlServer
+                    lblScanStatus.Text = "Settings updated. Ready to sign in."
                     Return
                 End If
             End Using
             lblScanStatus.Text = _idleStatusText
         End Sub
-
-        Private Class BadgeChoice
-            Public Property Uid As String
-            Public Property Caption As String
-            Public Overrides Function ToString() As String
-                Return Caption
-            End Function
-        End Class
     End Class
 End Namespace

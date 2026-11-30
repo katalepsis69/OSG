@@ -123,6 +123,9 @@
     <EmbeddedResource Include="..\..\db\scripts\016_add_requester_gender.sql">
       <LogicalName>osgsql.016_add_requester_gender.sql</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\017_add_directive_assignee.sql">
+      <LogicalName>osgsql.017_add_directive_assignee.sql</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

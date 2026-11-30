@@ -192,9 +192,7 @@ Namespace BTA_OSG
             Return permissions
         End Function
 
-        ' AuthenticationService (the unwired future auth path) locks an account whose tap
-        ' counter is already past the threshold; the live mirror path refuses locked
-        ' accounts without locking them.
+        ' Locks an account after consecutive failed RFID badge reads reach threshold.
         Public Sub LockUser(userId As Integer)
             Using conn = _connectionFactory.CreateConnection()
                 Dim sql = "UPDATE tbl_Users SET IsLocked = 1 WHERE UserID = @id"
@@ -211,6 +209,65 @@ Namespace BTA_OSG
                 Using cmd = New SqlCommand(sql, conn)
                     cmd.Parameters.AddWithValue("@id", userId)
                     cmd.ExecuteNonQuery()
+                End Using
+            End Using
+        End Sub
+
+        ''' <summary>
+        ''' Resolves the owning UserID of any issued badge regardless of card/user active status
+        ''' so failed-tap tracking can attribute revoked/inactive card reads safely.
+        ''' </summary>
+        Public Function GetCardOwnerUserId(cardId As String) As Integer?
+            If String.IsNullOrWhiteSpace(cardId) Then Return Nothing
+            Using conn = _connectionFactory.CreateConnection()
+                Dim sql = "SELECT TOP 1 UserID FROM tbl_RfidCards WHERE CardPublicID = @id ORDER BY RfidCardID DESC"
+                Using cmd = New SqlCommand(sql, conn)
+                    cmd.Parameters.AddWithValue("@id", cardId.Trim().ToUpperInvariant())
+                    Dim res = cmd.ExecuteScalar()
+                    If res IsNot Nothing AndAlso Not IsDBNull(res) Then
+                        Return Convert.ToInt32(res)
+                    End If
+                End Using
+            End Using
+            Return Nothing
+        End Function
+
+        ''' <summary>
+        ''' Records a rejected RFID badge read (masked UID only) into tbl_RfidFailedAttempts and,
+        ''' when linked to a staff account, increments FailedTapCount and locks past threshold.
+        ''' </summary>
+        Public Sub RecordFailedAttempt(maskedCardId As String, userId As Integer?, reason As String, Optional lockoutThreshold As Integer = 5)
+            Dim effectiveThreshold = If(lockoutThreshold > 0, lockoutThreshold, 5)
+            Using conn = _connectionFactory.CreateConnection()
+                Using tx = conn.BeginTransaction()
+                    Try
+                        Dim insertSql = "INSERT INTO tbl_RfidFailedAttempts (CardPublicID, UserID, MachineName, Reason, Success) " &
+                                        "VALUES (@card, @uid, @machine, @reason, 0)"
+                        Using cmd = New SqlCommand(insertSql, conn, tx)
+                            cmd.Parameters.AddWithValue("@card", If(String.IsNullOrWhiteSpace(maskedCardId), CType(DBNull.Value, Object), maskedCardId.Trim()))
+                            cmd.Parameters.AddWithValue("@uid", If(userId.HasValue AndAlso userId.Value > 0, CType(userId.Value, Object), DBNull.Value))
+                            cmd.Parameters.AddWithValue("@machine", Environment.MachineName)
+                            cmd.Parameters.AddWithValue("@reason", If(String.IsNullOrWhiteSpace(reason), "Authentication failed", Left(reason.Trim(), 100)))
+                            cmd.ExecuteNonQuery()
+                        End Using
+
+                        If userId.HasValue AndAlso userId.Value > 0 Then
+                            Dim lockSql = "UPDATE tbl_Users " &
+                                          "SET FailedTapCount = ISNULL(FailedTapCount, 0) + 1, " &
+                                          "LastFailedTapUTC = SYSUTCDATETIME(), " &
+                                          "IsLocked = CASE WHEN ISNULL(FailedTapCount, 0) + 1 >= @thresh THEN 1 ELSE IsLocked END " &
+                                          "WHERE UserID = @uid"
+                            Using cmdLock = New SqlCommand(lockSql, conn, tx)
+                                cmdLock.Parameters.AddWithValue("@thresh", effectiveThreshold)
+                                cmdLock.Parameters.AddWithValue("@uid", userId.Value)
+                                cmdLock.ExecuteNonQuery()
+                            End Using
+                        End If
+                        tx.Commit()
+                    Catch
+                        tx.Rollback()
+                        Throw
+                    End Try
                 End Using
             End Using
         End Sub

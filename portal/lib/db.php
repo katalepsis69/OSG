@@ -68,4 +68,20 @@ function ensure_portal_schema(PDO $pdo): void {
         }
     } catch (Throwable $e) {
     }
+
+    try {
+        $cols = $pdo->query("SHOW COLUMNS FROM documents LIKE 'release_url'")->fetchAll();
+        if (empty($cols)) {
+            $pdo->exec("ALTER TABLE documents ADD COLUMN release_url VARCHAR(1000) NULL AFTER public_status");
+            $pdo->exec(
+                "CREATE OR REPLACE VIEW public_documents AS
+                 SELECT control_number, category, document_title, public_status, release_url, created_at
+                 FROM documents"
+            );
+        }
+    } catch (Throwable $e) {
+        // The optional migration must never block startup, but a silent failure here
+        // later breaks status.php's release_url SELECT; leave the cause in the log.
+        error_log('[Portal Migration Warning] release_url migration failed: ' . $e->getMessage());
+    }
 }

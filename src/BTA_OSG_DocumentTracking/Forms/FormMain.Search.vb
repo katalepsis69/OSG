@@ -52,8 +52,9 @@ Namespace BTA_OSG
             }
 
             txtSearchKey = New TextBox With {
-                .Width = CInt(Dpi(220.0F)),
+                .Width = CInt(Dpi(240.0F)),
                 .Height = 32,
+                .PlaceholderText = "Code, title, office, staff, or cabinet/box...",
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .BorderStyle = BorderStyle.FixedSingle,
@@ -70,7 +71,20 @@ Namespace BTA_OSG
 
             btnClearSearch = CivicCalmTheme.CreateIconButton("&Clear Filters", "x", 14, margin:=New Padding(0, 4, 8, 0))
 
+            Dim pnlSearchSep As New Panel With {
+                .Width = 1,
+                .Height = 26,
+                .BackColor = CivicCalmTheme.ColorBorder,
+                .Margin = New Padding(4, 7, 12, 0)
+            }
+
             btnViewSearchDetail = CivicCalmTheme.CreateIconButton("&View Details", "eye", margin:=New Padding(0, 4, 8, 0))
+
+            Dim btnSearchQuickView = CivicCalmTheme.CreateIconButton("&Quick View", "eye", 14, margin:=New Padding(0, 4, 8, 0))
+
+            Dim btnSearchPrintSlip = CivicCalmTheme.CreateIconButton("&Print Slip", "printer", 14, margin:=New Padding(0, 4, 8, 0))
+
+            Dim btnSearchRoute = CivicCalmTheme.CreateIconButton("Route &Selection", "arrows-split", 14, margin:=New Padding(0, 4, 8, 0))
 
             btnOpenPDF = CivicCalmTheme.CreateIconButton("La&unch PDF", "folder-open", margin:=New Padding(0, 4, 0, 0))
 
@@ -80,9 +94,12 @@ Namespace BTA_OSG
                                                  OnSearch(Nothing, EventArgs.Empty)
                                              End Sub
             AddHandler btnViewSearchDetail.Click, Sub() OpenSelectedDocumentDetail(dgvSearch)
+            AddHandler btnSearchQuickView.Click, Sub() OpenSelectedDocumentQuickView(dgvSearch)
+            AddHandler btnSearchPrintSlip.Click, Sub() PrintSelectedDocumentRoutingSlip(dgvSearch)
+            AddHandler btnSearchRoute.Click, Sub() RouteSelectedDocuments(dgvSearch)
             AddHandler btnOpenPDF.Click, AddressOf OnOpenPDF
 
-            flwSearch.Controls.AddRange(New Control() {lblKey, txtSearchKey, btnSearch, btnClearSearch, btnViewSearchDetail, btnOpenPDF})
+            flwSearch.Controls.AddRange(New Control() {lblKey, txtSearchKey, btnSearch, btnClearSearch, pnlSearchSep, btnViewSearchDetail, btnSearchQuickView, btnSearchPrintSlip, btnSearchRoute, btnOpenPDF})
             pnlSearchCard.Controls.Add(flwSearch)
 
             Dim pnlGridCard As New Panel With {
@@ -99,6 +116,7 @@ Namespace BTA_OSG
                 .AllowUserToAddRows = False
             }
             DataGridStyler.ApplyCivicStyle(dgvSearch)
+            AttachDocumentGridContextMenu(dgvSearch)
             AddHandler dgvSearch.CellDoubleClick, Sub(s, e) If e.RowIndex >= 0 Then OpenSelectedDocumentDetail(dgvSearch)
             AddHandler dgvSearch.KeyDown, Sub(s, e) HandleDocumentGridKeys(dgvSearch, e)
 
@@ -155,14 +173,14 @@ Namespace BTA_OSG
                     lblStatusMessage.Text = "Invalid search filter syntax entered."
                 End Try
             End If
-            DataGridStyler.FormatDocumentColumns(dgvSearch)
+            DataGridStyler.FormatDocumentColumns(dgvSearch, showStorage:=True)
 
             If dgvSearch.Rows.Count = 0 Then
                 DataGridStyler.SetEmptyState(dgvSearch, lblSearchWatermark, "No documents match the current filter criteria. Press Alt+C to clear filters.")
             Else
                 DataGridStyler.SetPopulatedState(dgvSearch, lblSearchWatermark)
             End If
-            lblStatusCount.Text = dgvSearch.Rows.Count.ToString() & " Records"
+            lblStatusCount.Text = FormatCountLabel(dgvSearch.Rows.Count, "Documents", "Document")
         End Sub
 
         Private Sub OnOpenPDF(sender As Object, e As EventArgs)
@@ -191,7 +209,7 @@ Namespace BTA_OSG
                 Try
                     Process.Start(New ProcessStartInfo With {.FileName = url, .UseShellExecute = True})
                     If CurrentUser IsNot Nothing Then
-                        EmbeddedDB.LogAudit(CurrentUser("FullName").ToString(), "Launched Document Soft Copy: " & url)
+                        EmbeddedDB.LogAudit(CurrentUser("FullName").ToString(), "Launched Document Soft Copy: " & url, userId:=CurrentStaffUserId(), actionType:="SOFT_COPY_LAUNCHED")
                     End If
                     lblStatusMessage.Text = "Launched document in default viewer."
                 Catch ex As Exception

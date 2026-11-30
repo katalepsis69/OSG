@@ -147,7 +147,7 @@ Namespace BTA_OSG
         ''' the DataView filters and ComboBox lookups keep working untouched. An unknown
         ''' table name returns Nothing, and the caller skips it.
         ''' </summary>
-        Private Shared Function SqlFor(tableName As String) As String
+        Friend Shared Function SqlFor(tableName As String) As String
             Select Case tableName
                 Case "Documents"
                     Return "SELECT d.DocumentID, d.DocCode, ISNULL(dt.TypeName, 'Regular Communication') AS DocType, d.Title, " &
@@ -195,7 +195,7 @@ Namespace BTA_OSG
                     ' the active grids must not keep showing directives for a row the registry
                     ' no longer lists.
                     Return "SELECT ad.DirectiveID, ad.DocumentID, ISNULL(ad.DirectiveText, '') AS SGDirective, " &
-                           "ISNULL(u.FullName, '') AS AssignedTo, ISNULL(ad.Remarks, '') AS Notes, " &
+                           "ISNULL(ad.AssignedTo, '') AS AssignedTo, ISNULL(ad.Remarks, '') AS Notes, " &
                            "ISNULL(u.FullName, 'SYSTEM') AS LogUser, CONVERT(varchar(19), ad.IssuedAtUTC, 120) AS Timestamp " &
                            "FROM dbo.tbl_ActionDirectives ad " &
                            "JOIN dbo.tbl_Documents doc ON doc.DocumentID = ad.DocumentID AND doc.IsDeleted = 0 " &

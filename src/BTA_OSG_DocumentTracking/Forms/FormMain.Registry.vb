@@ -35,7 +35,7 @@ Namespace BTA_OSG
                 .BackColor = CivicCalmTheme.ColorSurface
             }
 
-            txtTitle = New TextBox With {.Height = 28, .Text = "", .TabIndex = 1, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
+            txtTitle = New TextBox With {.Height = 28, .Text = "", .PlaceholderText = "Enter official document title or subject", .TabIndex = 1, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
 
             cmbDocType = New ComboBox With {.DropDownStyle = ComboBoxStyle.DropDownList, .Height = 28, .TabIndex = 2, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk}
             cmbDocType.Items.AddRange(New Object() {"Regular Communication", "Legislative", "Finance", "Travel Order"})
@@ -88,7 +88,7 @@ Namespace BTA_OSG
             cmbShelf = NewSuggestionCombo(9)
             cmbBox = NewSuggestionCombo(10)
 
-            txtGDrive = New TextBox With {.Height = 28, .Text = "", .TabIndex = 11, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
+            txtGDrive = New TextBox With {.Height = 28, .Text = "", .PlaceholderText = "Paste Drive link or attach PDF below", .TabIndex = 11, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
 
             btnAttachScan = CivicCalmTheme.CreateIconButton("&Attach / Scan Document", "folder-open", 14, margin:=New Padding(0, 2, 0, 6), tabIndex:=12)
             AddHandler btnAttachScan.Click, AddressOf OnAttachScanDocument
@@ -156,7 +156,7 @@ Namespace BTA_OSG
                                openLabel = -1
                            End Sub
 
-            AddField("Document Title / Subject:", txtTitle, 6)
+            AddField("Document Title / Subject *:", txtTitle, 6)
             AddField("Classification Category:", cmbDocType, 3)
             AddField("Flow Direction:", cmbFlowDirection, 3)
             AddField("Processing Deadline Preset:", cmbDeadlinePreset, 3)
@@ -172,6 +172,8 @@ Namespace BTA_OSG
             AddField("Assigned Staff Officer:", cmbAssignedStaff, 6)
             Dim flwRegisterRow As New FlowLayoutPanel With {
                 .Dock = DockStyle.Fill,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 .FlowDirection = FlowDirection.LeftToRight,
                 .WrapContents = False,
                 .BackColor = CivicCalmTheme.ColorSurface,
@@ -210,28 +212,15 @@ Namespace BTA_OSG
             AddHandler btnViewRegistryDetail.Click, Sub() OpenSelectedDocumentDetail(dgvRegistry)
             flwToolbar.Controls.Add(btnViewRegistryDetail)
 
+            Dim btnQuickViewRegistry = CivicCalmTheme.CreateIconButton("&Quick View", "eye", 14, margin:=New Padding(0, 0, 8, 0))
+            AddHandler btnQuickViewRegistry.Click, Sub() OpenSelectedDocumentQuickView(dgvRegistry)
+            flwToolbar.Controls.Add(btnQuickViewRegistry)
+
             btnRouteRegistrySelected = CivicCalmTheme.CreateIconButton("Route &Selection", "arrows-split", 16, minHeight:=34, margin:=New Padding(0, 0, 8, 0))
             AddHandler btnRouteRegistrySelected.Click, Sub() RouteSelectedDocuments(dgvRegistry)
             flwToolbar.Controls.Add(btnRouteRegistrySelected)
 
-            Dim btnPrintRegistrySlip As New Button With {
-                .Text = "&Print Routing Slip",
-                .AutoSize = True,
-                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                .MinimumSize = New Size(0, 34),
-                .BackColor = CivicCalmTheme.ColorWell,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .FlatStyle = FlatStyle.Flat,
-                .Font = CivicCalmTheme.FontFieldLabel,
-                .Cursor = Cursors.Hand,
-                .Margin = New Padding(0, 0, 0, 0),
-                .Image = AppAssets.GetIcon("printer", 16, CivicCalmTheme.ColorInk),
-                .ImageAlign = ContentAlignment.MiddleLeft,
-                .TextAlign = ContentAlignment.MiddleCenter,
-                .TextImageRelation = TextImageRelation.ImageBeforeText,
-                .Padding = New Padding(6, 0, 6, 0)
-            }
-            btnPrintRegistrySlip.FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
+            Dim btnPrintRegistrySlip = CivicCalmTheme.CreateIconButton("&Print Routing Slip", "printer", 16, minHeight:=34, margin:=New Padding(0))
             AddHandler btnPrintRegistrySlip.Click, Sub() PrintSelectedDocumentRoutingSlip(dgvRegistry)
             flwToolbar.Controls.Add(btnPrintRegistrySlip)
 
@@ -241,6 +230,7 @@ Namespace BTA_OSG
                 .AllowUserToAddRows = False
             }
             DataGridStyler.ApplyCivicStyle(dgvRegistry)
+            AttachDocumentGridContextMenu(dgvRegistry)
             AddHandler dgvRegistry.CellDoubleClick, Sub(s, e) If e.RowIndex >= 0 Then OpenSelectedDocumentDetail(dgvRegistry)
             AddHandler dgvRegistry.KeyDown, Sub(s, e) HandleDocumentGridKeys(dgvRegistry, e)
 
@@ -291,6 +281,18 @@ Namespace BTA_OSG
         End Sub
 
         Private Sub FillSuggestionCombo(cmb As ComboBox, values As List(Of String))
+            If cmb.Focused OrElse cmb.DroppedDown Then Return
+            If cmb.Items.Count = values.Count Then
+                Dim same As Boolean = True
+                For i As Integer = 0 To values.Count - 1
+                    If Not String.Equals(cmb.Items(i).ToString(), values(i), StringComparison.Ordinal) Then
+                        same = False
+                        Exit For
+                    End If
+                Next
+                If same Then Return
+            End If
+
             Dim typed As String = cmb.Text
             cmb.BeginUpdate()
             Try
@@ -298,7 +300,7 @@ Namespace BTA_OSG
                 For Each v In values
                     cmb.Items.Add(v)
                 Next
-                cmb.Text = typed
+                If cmb.Text <> typed Then cmb.Text = typed
             Finally
                 cmb.EndUpdate()
             End Try
@@ -484,8 +486,8 @@ Namespace BTA_OSG
                 ' the offline fallback.
                 code = Program.Coordinator.RegisterDocument(code, docType, txtTitle.Text.Trim(), cmbOrigin.Text.Trim(), cmbDest.Text.Trim(), cmbCabinet.Text.Trim(), cmbShelf.Text.Trim(), cmbBox.Text.Trim(), txtGDrive.Text.Trim(), initialStatus, assigned, flowDir, assignedSec, targetDeadline, "", lastAction, currentUserName, currentUserId)
             Else
-                EmbeddedDB.AddDocument(code, docType, txtTitle.Text.Trim(), cmbOrigin.Text.Trim(), cmbDest.Text.Trim(), cmbCabinet.Text.Trim(), cmbShelf.Text.Trim(), cmbBox.Text.Trim(), txtGDrive.Text.Trim(), initialStatus, assigned, flowDir, assignedSec, targetDeadline, "", lastAction)
-                EmbeddedDB.LogAudit(currentUserName, String.Format("Registered New OSG Document [{0}] : {1} (Auto-routed to {2})", code, txtTitle.Text.Trim(), assignedSec))
+                EmbeddedDB.AddDocument(code, docType, txtTitle.Text.Trim(), cmbOrigin.Text.Trim(), cmbDest.Text.Trim(), cmbCabinet.Text.Trim(), cmbShelf.Text.Trim(), cmbBox.Text.Trim(), txtGDrive.Text.Trim(), initialStatus, assigned, flowDir, assignedSec, targetDeadline, "", lastAction, createdByUserId:=currentUserId)
+                EmbeddedDB.LogAudit(currentUserName, String.Format("Registered New OSG Document [{0}] : {1} (Auto-routed to {2})", code, txtTitle.Text.Trim(), assignedSec), userId:=currentUserId, actionType:="DOCUMENT_REGISTERED")
             End If
 
             lblStatusMessage.Text = String.Format("Document Registered: {0} [{1}] routed to {2}", code, txtTitle.Text.Trim(), assignedSec)

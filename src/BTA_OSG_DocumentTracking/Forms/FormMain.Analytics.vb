@@ -43,13 +43,16 @@ Namespace BTA_OSG
 
         Private _categoryChartItems As New List(Of CategoryChartItem)()
         Private _sectionChartItems As New List(Of SectionDeskStats)()
+        Private _suppressAnalyticsRefresh As Boolean = False
+        Private _lastPeriodHasApproved As Boolean = False
+        Private _lastPeriodHasReleased As Boolean = False
 
         Private Sub SetupAnalyticsView()
             viewAnalytics = New Panel With {
                 .Dock = DockStyle.Fill,
                 .BackColor = CivicCalmTheme.ColorCanvas,
                 .AutoScroll = True,
-                .AutoScrollMinSize = New Size(CInt(Dpi(960.0F)), CInt(Dpi(760.0F)))
+                .AutoScrollMinSize = New Size(CInt(Dpi(920.0F)), CInt(Dpi(620.0F)))
             }
 
             Dim tblMain As New TableLayoutPanel With {
@@ -58,7 +61,7 @@ Namespace BTA_OSG
                 .RowCount = 3,
                 .BackColor = CivicCalmTheme.ColorCanvas,
                 .Padding = New Padding(0),
-                .MinimumSize = New Size(CInt(Dpi(960.0F)), CInt(Dpi(760.0F)))
+                .MinimumSize = New Size(CInt(Dpi(920.0F)), CInt(Dpi(620.0F)))
             }
             tblMain.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
             tblMain.RowStyles.Add(New RowStyle(SizeType.AutoSize))
@@ -87,6 +90,7 @@ Namespace BTA_OSG
 
             Dim lblTf As New Label With {
                 .Text = "Reporting Period:",
+                .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .AutoSize = True,
@@ -103,10 +107,11 @@ Namespace BTA_OSG
             }
             cmbAnalyticsTimeframe.Items.AddRange(New Object() {"Today (Day)", "This Week (7 Days)", "This Month (30 Days)", "This Year (Year)", "All Time"})
             cmbAnalyticsTimeframe.SelectedIndex = 2 ' Default: This Month
-            AddHandler cmbAnalyticsTimeframe.SelectedIndexChanged, Sub() RefreshAnalyticsView()
+            AddHandler cmbAnalyticsTimeframe.SelectedIndexChanged, Sub() If Not _suppressAnalyticsRefresh Then RefreshAnalyticsView()
 
             Dim lblSec As New Label With {
                 .Text = "Section Desk:",
+                .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .AutoSize = True,
@@ -121,32 +126,27 @@ Namespace BTA_OSG
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .Margin = New Padding(0, 3, 16, 0)
             }
-            cmbAnalyticsSection.Items.AddRange(New Object() {"All Sections", "Records Section", "Secretariat", "Legislative Section", "Finance Section", "Travel Section"})
+            cmbAnalyticsSection.Items.AddRange(New Object() {SectionNames.All})
+            cmbAnalyticsSection.Items.AddRange(SectionNames.DeskNames)
             cmbAnalyticsSection.SelectedIndex = 0
-            AddHandler cmbAnalyticsSection.SelectedIndexChanged, Sub() RefreshAnalyticsView()
+            AddHandler cmbAnalyticsSection.SelectedIndexChanged, Sub() If Not _suppressAnalyticsRefresh Then RefreshAnalyticsView()
 
-            btnAnalyticsRefresh = New Button With {
-                .Text = "&Refresh Analytics",
-                .Size = New Size(140, 32),
-                .BackColor = CivicCalmTheme.ColorPrimary,
-                .ForeColor = Color.White,
-                .FlatStyle = FlatStyle.Flat,
-                .Font = CivicCalmTheme.FontFieldLabel,
-                .Cursor = Cursors.Hand,
-                .Margin = New Padding(0, 1, 16, 0)
-            }
-            btnAnalyticsRefresh.FlatAppearance.BorderSize = 0
+            btnAnalyticsRefresh = CivicCalmTheme.CreateIconButton("&Refresh Analytics", "arrow-clockwise", 14, backColor:=CivicCalmTheme.ColorPrimary, minHeight:=28, margin:=New Padding(0, 2, 8, 0))
             AddHandler btnAnalyticsRefresh.Click, Sub() RefreshAnalyticsView()
+
+            Dim btnAnalyticsClear = CivicCalmTheme.CreateIconButton("&Clear Filters", "x", 14, minHeight:=28, margin:=New Padding(0, 2, 14, 0))
+            AddHandler btnAnalyticsClear.Click, Sub() ClearActiveViewFilters()
 
             lblAnalyticsPeriodNotice = New Label With {
                 .Text = "Analytics Period: Current Month",
+                .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontMicrocopy,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .AutoSize = True,
                 .Margin = New Padding(0, 8, 0, 0)
             }
 
-            flwFilter.Controls.AddRange(New Control() {lblTf, cmbAnalyticsTimeframe, lblSec, cmbAnalyticsSection, btnAnalyticsRefresh, lblAnalyticsPeriodNotice})
+            flwFilter.Controls.AddRange(New Control() {lblTf, cmbAnalyticsTimeframe, lblSec, cmbAnalyticsSection, btnAnalyticsRefresh, btnAnalyticsClear, lblAnalyticsPeriodNotice})
             pnlFilterCard.Controls.Add(flwFilter)
 
             ' 2. KPI Cards Row
@@ -163,10 +163,10 @@ Namespace BTA_OSG
             pnlCards.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 25.0F))
             pnlCards.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
 
-            lblAnalyticsStatTotal = CreateStatCard(pnlCards, 0, "TOTAL INGESTED (PERIOD)", "0", CivicCalmTheme.ColorPrimary)
-            lblAnalyticsStatApproved = CreateStatCard(pnlCards, 1, "APPROVED / RELEASED", "0", CivicCalmTheme.ColorAccentSG)
-            lblAnalyticsStatPending = CreateStatCard(pnlCards, 2, "ACTION REQD / REVISION", "0", CivicCalmTheme.ColorDanger)
-            lblAnalyticsStatVelocity = CreateStatCard(pnlCards, 3, "AVG AGE OF DOCUMENTS", "0.0 Days", CivicCalmTheme.ColorInfo)
+            lblAnalyticsStatTotal = CreateStatCard(pnlCards, 0, "TOTAL INGESTED (PERIOD)", "0", CivicCalmTheme.ColorBadgeReviewBg, Sub() DrillDownToDashboard(sectionName:=SelectedAnalyticsSection()))
+            lblAnalyticsStatApproved = CreateStatCard(pnlCards, 1, "APPROVED / RELEASED", "0", CivicCalmTheme.ColorBadgeApprovedBg, Sub() DrillDownToDashboard(sectionName:=SelectedAnalyticsSection(), statusDisplay:=If(Not _lastPeriodHasApproved AndAlso _lastPeriodHasReleased, "Released", "Approved")))
+            lblAnalyticsStatPending = CreateStatCard(pnlCards, 2, "ACTION REQD / REVISION", "0", CivicCalmTheme.ColorBadgeRevisionBg, Sub() DrillDownToDashboard(sectionName:=SelectedAnalyticsSection(), statusDisplay:="For Revision"))
+            lblAnalyticsStatVelocity = CreateStatCard(pnlCards, 3, "AVG AGE OF DOCUMENTS", "0.0 Days", CivicCalmTheme.ColorBadgePendingBg)
 
             ' 3. Lower Split Area: Tables (62%) and GAD Demographics (38%)
             Dim tblLower As New TableLayoutPanel With {
@@ -186,11 +186,11 @@ Namespace BTA_OSG
                 .RowCount = 2,
                 .BackColor = CivicCalmTheme.ColorCanvas,
                 .Margin = New Padding(0, 0, 10, 0),
-                .MinimumSize = New Size(CInt(Dpi(520.0F)), CInt(Dpi(480.0F)))
+                .MinimumSize = New Size(CInt(Dpi(500.0F)), CInt(Dpi(390.0F)))
             }
             tblTables.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            tblTables.RowStyles.Add(New RowStyle(SizeType.Percent, 50.0F))
-            tblTables.RowStyles.Add(New RowStyle(SizeType.Percent, 50.0F))
+            tblTables.RowStyles.Add(New RowStyle(SizeType.Percent, 46.0F))
+            tblTables.RowStyles.Add(New RowStyle(SizeType.Percent, 54.0F))
 
             ' Table 1: Most Requested Documents Card
             Dim pnlMostReqCard As New Panel With {
@@ -198,12 +198,13 @@ Namespace BTA_OSG
                 .Margin = New Padding(0, 0, 0, 8),
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .Padding = New Padding(12),
-                .MinimumSize = New Size(CInt(Dpi(480.0F)), CInt(Dpi(220.0F)))
+                .MinimumSize = New Size(CInt(Dpi(460.0F)), CInt(Dpi(175.0F)))
             }
             ApplyCardBorder(pnlMostReqCard)
 
             Dim lblMostReqTitle As New Label With {
                 .Text = "MOST REQUESTED DOCUMENTS (VOLUME & CLASSIFICATION RANKING)",
+                .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontSectionHeader,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .Dock = DockStyle.Top,
@@ -218,6 +219,17 @@ Namespace BTA_OSG
                 .ScrollBars = ScrollBars.Vertical
             }
             DataGridStyler.ApplyCivicStyle(dgvMostRequested)
+            dgvMostRequested.BorderStyle = BorderStyle.None
+            tipNav?.SetToolTip(dgvMostRequested, "Double-click or press Enter on a category to filter the Dashboard.")
+            AddHandler dgvMostRequested.DataBindingComplete, Sub() dgvMostRequested.ClearSelection()
+            AddHandler dgvMostRequested.CellDoubleClick, Sub(s, e) If e.RowIndex >= 0 Then DrillDownFromCategoryRow()
+            AddHandler dgvMostRequested.KeyDown, Sub(s, e)
+                                                     If e.KeyCode = Keys.Enter Then
+                                                         e.Handled = True
+                                                         e.SuppressKeyPress = True
+                                                         DrillDownFromCategoryRow()
+                                                     End If
+                                                 End Sub
             lblMostRequestedWatermark = CreateGridWatermark(pnlMostReqCard)
 
             pnlMostReqChart = New Panel With {
@@ -239,12 +251,13 @@ Namespace BTA_OSG
                 .Margin = New Padding(0),
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .Padding = New Padding(12),
-                .MinimumSize = New Size(CInt(Dpi(480.0F)), CInt(Dpi(260.0F)))
+                .MinimumSize = New Size(CInt(Dpi(460.0F)), CInt(Dpi(205.0F)))
             }
             ApplyCardBorder(pnlSecCard)
 
             Dim lblSecTitle As New Label With {
                 .Text = "SECTION DESK ROUTING & OPERATIONAL PERFORMANCE",
+                .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontSectionHeader,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .Dock = DockStyle.Top,
@@ -253,12 +266,23 @@ Namespace BTA_OSG
 
             dgvSectionBreakdown = New DataGridView With {
                 .Dock = DockStyle.Top,
-                .Height = CInt(Dpi(150.0F)),
+                .Height = CInt(Dpi(152.0F)),
                 .ReadOnly = True,
                 .AllowUserToAddRows = False,
                 .ScrollBars = ScrollBars.Vertical
             }
             DataGridStyler.ApplyCivicStyle(dgvSectionBreakdown)
+            dgvSectionBreakdown.BorderStyle = BorderStyle.None
+            tipNav?.SetToolTip(dgvSectionBreakdown, "Double-click or press Enter on a section desk to filter the Dashboard.")
+            AddHandler dgvSectionBreakdown.DataBindingComplete, Sub() dgvSectionBreakdown.ClearSelection()
+            AddHandler dgvSectionBreakdown.CellDoubleClick, Sub(s, e) If e.RowIndex >= 0 Then DrillDownFromSectionRow()
+            AddHandler dgvSectionBreakdown.KeyDown, Sub(s, e)
+                                                        If e.KeyCode = Keys.Enter Then
+                                                            e.Handled = True
+                                                            e.SuppressKeyPress = True
+                                                            DrillDownFromSectionRow()
+                                                        End If
+                                                    End Sub
             lblSectionWatermark = CreateGridWatermark(pnlSecCard)
 
             pnlSectionChart = New Panel With {
@@ -274,13 +298,24 @@ Namespace BTA_OSG
             pnlSecCard.Controls.Add(lblSecTitle)
             tblTables.Controls.Add(pnlSecCard, 0, 1)
 
-            ' Right Container: GAD Demographics Card
+            ' Right Container: GAD Demographics + Deadline SLA Compliance Stack
+            Dim tblRightCards As New TableLayoutPanel With {
+                .Dock = DockStyle.Fill,
+                .ColumnCount = 1,
+                .RowCount = 2,
+                .Margin = New Padding(0),
+                .Padding = New Padding(0)
+            }
+            tblRightCards.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+            tblRightCards.RowStyles.Add(New RowStyle(SizeType.Percent, 54.0F))
+            tblRightCards.RowStyles.Add(New RowStyle(SizeType.Percent, 46.0F))
+
             pnlGadDemographics = New Panel With {
                 .Dock = DockStyle.Fill,
-                .Margin = New Padding(0),
+                .Margin = New Padding(0, 0, 0, 8),
                 .BackColor = CivicCalmTheme.ColorSurface,
-                .Padding = New Padding(16),
-                .MinimumSize = New Size(CInt(Dpi(300.0F)), CInt(Dpi(480.0F)))
+                .Padding = New Padding(14),
+                .MinimumSize = New Size(CInt(Dpi(280.0F)), CInt(Dpi(250.0F)))
             }
             ApplyCardBorder(pnlGadDemographics)
 
@@ -292,6 +327,7 @@ Namespace BTA_OSG
 
             Dim lblGadHeader As New Label With {
                 .Text = "GENDER & DEVELOPMENT (GAD) DEMOGRAPHICS",
+                .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontSectionHeader,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .Dock = DockStyle.Top,
@@ -301,6 +337,7 @@ Namespace BTA_OSG
 
             Dim lblGadSub As New Label With {
                 .Text = "Philippine Magna Carta of Women (RA 9710) Disaggregated Statistics",
+                .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontMicrocopy,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .Dock = DockStyle.Top,
@@ -327,28 +364,31 @@ Namespace BTA_OSG
             AddHandler pnlGadRatioBar.Resize, Sub() pnlGadRatioBar.Invalidate()
 
             lblGadFemaleCount = New Label With {
-                .Text = "• Female: 0 (0.0%)",
+                .Text = "Female: 0 (0.0%)",
                 .Font = CivicCalmTheme.FontBody,
-                .ForeColor = CivicCalmTheme.ColorStatusReviewFg,
+                .ForeColor = CivicCalmTheme.ColorBadgeReviewBg,
                 .Dock = DockStyle.Top,
                 .Height = 24
             }
+            AttachLegendSwatch(lblGadFemaleCount, CivicCalmTheme.ColorBadgeReviewBg)
 
             lblGadMaleCount = New Label With {
-                .Text = "• Male: 0 (0.0%)",
+                .Text = "Male: 0 (0.0%)",
                 .Font = CivicCalmTheme.FontBody,
-                .ForeColor = CivicCalmTheme.ColorInk,
+                .ForeColor = CivicCalmTheme.ColorBadgeApprovedBg,
                 .Dock = DockStyle.Top,
                 .Height = 24
             }
+            AttachLegendSwatch(lblGadMaleCount, CivicCalmTheme.ColorBadgeApprovedBg)
 
             lblGadUndisclosedCount = New Label With {
-                .Text = "• Prefer not to say: 0 (0.0%)",
+                .Text = "Prefer not to say: 0 (0.0%)",
                 .Font = CivicCalmTheme.FontBody,
-                .ForeColor = CivicCalmTheme.ColorInkMuted,
+                .ForeColor = CivicCalmTheme.ColorBadgePendingBg,
                 .Dock = DockStyle.Top,
                 .Height = 24
             }
+            AttachLegendSwatch(lblGadUndisclosedCount, CivicCalmTheme.ColorBadgePendingBg)
 
             Dim lblGadNotice As New Label With {
                 .Text = "Data is automatically synchronized from external portal submissions and internal transmittals to track gender inclusivity under BTA GAD institutional indicators.",
@@ -356,7 +396,7 @@ Namespace BTA_OSG
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .Dock = DockStyle.Top,
                 .Height = 52,
-                .Padding = New Padding(0, 10, 0, 0)
+                .Padding = New Padding(0, 6, 0, 0)
             }
 
             pnlGadDemographics.Controls.AddRange(New Control() {
@@ -371,8 +411,13 @@ Namespace BTA_OSG
                 pnlGadTopBar
             })
 
+            ' Right Lower Card: Deadline & SLA Compliance (built in FormMain.Analytics.SLA.vb)
+            BuildSlaHealthCard(tblRightCards)
+
+            tblRightCards.Controls.Add(pnlGadDemographics, 0, 0)
+
             tblLower.Controls.Add(tblTables, 0, 0)
-            tblLower.Controls.Add(pnlGadDemographics, 1, 0)
+            tblLower.Controls.Add(tblRightCards, 1, 0)
 
             tblMain.Controls.Add(pnlFilterCard, 0, 0)
             tblMain.Controls.Add(pnlCards, 0, 1)
@@ -386,9 +431,9 @@ Namespace BTA_OSG
             If cat.IndexOf("COMM", StringComparison.OrdinalIgnoreCase) >= 0 OrElse cat.IndexOf("Communication", StringComparison.OrdinalIgnoreCase) >= 0 Then
                 Return ColorTranslator.FromHtml("#146A3D") ' Primary Green
             ElseIf cat.IndexOf("LEG", StringComparison.OrdinalIgnoreCase) >= 0 OrElse cat.IndexOf("Legislative", StringComparison.OrdinalIgnoreCase) >= 0 Then
-                Return ColorTranslator.FromHtml("#0369A1") ' Civic Blue
+                Return ColorTranslator.FromHtml("#0C4A6E") ' Civic Blue
             ElseIf cat.IndexOf("FIN", StringComparison.OrdinalIgnoreCase) >= 0 OrElse cat.IndexOf("Finance", StringComparison.OrdinalIgnoreCase) >= 0 Then
-                Return ColorTranslator.FromHtml("#8C6414") ' SG Gold / Amber
+                Return ColorTranslator.FromHtml("#6B4E0E") ' SG Gold / Amber
             ElseIf cat.IndexOf("TO", StringComparison.OrdinalIgnoreCase) >= 0 OrElse cat.IndexOf("Travel", StringComparison.OrdinalIgnoreCase) >= 0 Then
                 Return CivicCalmTheme.ColorInk ' Navy
             Else
@@ -482,26 +527,32 @@ Namespace BTA_OSG
             TextRenderer.DrawText(g, "SECTION WORKLOAD COMPARISON", CivicCalmTheme.FontMicrocopy, titleRect, CivicCalmTheme.ColorInkMuted, TextFormatFlags.Left Or TextFormatFlags.VerticalCenter)
 
             ' Legend
-            Dim legendX = rect.Width - CInt(Dpi(200.0F))
-            If legendX > CInt(Dpi(225.0F)) Then
+            Dim legendX = rect.Width - CInt(Dpi(252.0F))
+            If legendX > CInt(Dpi(215.0F)) Then
                 Dim legY = 3
-                ' Released
-                Using bRel As New SolidBrush(CivicCalmTheme.ColorPrimary)
+                ' Released / Filed
+                Using bRel As New SolidBrush(CivicCalmTheme.ColorBadgeApprovedBg)
                     g.FillRectangle(bRel, legendX, legY + 2, 8, 8)
                 End Using
                 TextRenderer.DrawText(g, "Released", CivicCalmTheme.FontMicrocopy, New Point(legendX + 11, legY), CivicCalmTheme.ColorInkMuted)
 
                 ' In Review
-                Using bRev As New SolidBrush(CivicCalmTheme.ColorInfo)
+                Using bRev As New SolidBrush(CivicCalmTheme.ColorBadgeReviewBg)
                     g.FillRectangle(bRev, legendX + 68, legY + 2, 8, 8)
                 End Using
                 TextRenderer.DrawText(g, "Review", CivicCalmTheme.FontMicrocopy, New Point(legendX + 79, legY), CivicCalmTheme.ColorInkMuted)
 
                 ' Revision
-                Using bAct As New SolidBrush(CivicCalmTheme.ColorDanger)
+                Using bAct As New SolidBrush(CivicCalmTheme.ColorBadgeRevisionBg)
                     g.FillRectangle(bAct, legendX + 130, legY + 2, 8, 8)
                 End Using
                 TextRenderer.DrawText(g, "Revision", CivicCalmTheme.FontMicrocopy, New Point(legendX + 141, legY), CivicCalmTheme.ColorInkMuted)
+
+                ' Active (Received / Routed / In Progress)
+                Using bActive As New SolidBrush(CivicCalmTheme.ColorBadgeReceivedBg)
+                    g.FillRectangle(bActive, legendX + 194, legY + 2, 8, 8)
+                End Using
+                TextRenderer.DrawText(g, "Active", CivicCalmTheme.FontMicrocopy, New Point(legendX + 205, legY), CivicCalmTheme.ColorInkMuted)
             End If
 
             If _sectionChartItems.Count = 0 Then
@@ -545,31 +596,38 @@ Namespace BTA_OSG
                     g.FillRectangle(bTrack, trackRect)
                 End Using
 
-                ' Stacked Bar: Released, InReview, ForRevision
+                ' Stacked Bar: Released, InReview, ForRevision, Active
                 If item.TotalAssigned > 0 Then
                     Dim totalRatio = CDbl(item.TotalAssigned) / CDbl(maxTotal)
-                    Dim totalBarW = CInt(totalRatio * chartWidth)
+                    Dim totalBarW = Math.Max(4, CInt(totalRatio * chartWidth))
 
                     Dim wRel = CInt((CDbl(item.ApprovedReleased) / CDbl(item.TotalAssigned)) * totalBarW)
                     Dim wRev = CInt((CDbl(item.InReview) / CDbl(item.TotalAssigned)) * totalBarW)
-                    Dim wAct = totalBarW - wRel - wRev
+                    Dim wAct = CInt((CDbl(item.ForRevision) / CDbl(item.TotalAssigned)) * totalBarW)
+                    Dim wOther = Math.Max(0, totalBarW - wRel - wRev - wAct)
 
                     Dim curX = labelWidth
                     If wRel > 0 Then
-                        Using bRel As New SolidBrush(CivicCalmTheme.ColorPrimary)
+                        Using bRel As New SolidBrush(CivicCalmTheme.ColorBadgeApprovedBg)
                             g.FillRectangle(bRel, New Rectangle(curX, barY, wRel, barH))
                         End Using
                         curX += wRel
                     End If
                     If wRev > 0 Then
-                        Using bRev As New SolidBrush(CivicCalmTheme.ColorInfo)
+                        Using bRev As New SolidBrush(CivicCalmTheme.ColorBadgeReviewBg)
                             g.FillRectangle(bRev, New Rectangle(curX, barY, wRev, barH))
                         End Using
                         curX += wRev
                     End If
                     If wAct > 0 Then
-                        Using bAct As New SolidBrush(CivicCalmTheme.ColorDanger)
+                        Using bAct As New SolidBrush(CivicCalmTheme.ColorBadgeRevisionBg)
                             g.FillRectangle(bAct, New Rectangle(curX, barY, wAct, barH))
+                        End Using
+                        curX += wAct
+                    End If
+                    If wOther > 0 Then
+                        Using bOther As New SolidBrush(CivicCalmTheme.ColorBadgeReceivedBg)
+                            g.FillRectangle(bOther, New Rectangle(curX, barY, wOther, barH))
                         End Using
                     End If
                 End If
@@ -580,43 +638,61 @@ Namespace BTA_OSG
 
                 ' Value label
                 Dim valRect As New Rectangle(labelWidth + chartWidth + 8, y, valueWidth, rowHeight)
-                TextRenderer.DrawText(g, $"{item.TotalAssigned} docs", CivicCalmTheme.FontTabular, valRect, CivicCalmTheme.ColorInk, TextFormatFlags.Left Or TextFormatFlags.VerticalCenter)
+                TextRenderer.DrawText(g, FormatCountLabel(item.TotalAssigned, "docs", "doc"), CivicCalmTheme.FontTabular, valRect, CivicCalmTheme.ColorInk, TextFormatFlags.Left Or TextFormatFlags.VerticalCenter)
             Next
         End Sub
 
+        Private Shared Sub AttachLegendSwatch(lbl As Label, swatchColor As Color)
+            lbl.Padding = New Padding(16, 0, 0, 0)
+            AddHandler lbl.Paint, Sub(s, e)
+                                      Dim y = Math.Max(0, (lbl.Height - 10) \ 2)
+                                      Using br As New SolidBrush(swatchColor)
+                                          e.Graphics.FillRectangle(br, 0, y, 10, 10)
+                                      End Using
+                                  End Sub
+        End Sub
+
         Private Sub OnPaintGadRatioBar(sender As Object, e As PaintEventArgs)
-            Dim rect = pnlGadRatioBar.ClientRectangle
+            PaintRatioBar(e.Graphics, pnlGadRatioBar.ClientRectangle,
+                          _gadFemaleRatio, CivicCalmTheme.ColorBadgeReviewBg,
+                          _gadMaleRatio, CivicCalmTheme.ColorBadgeApprovedBg,
+                          _gadOtherRatio, CivicCalmTheme.ColorBadgePendingBg)
+        End Sub
+
+        Private Shared Sub PaintRatioBar(g As Graphics, rect As Rectangle,
+                                         ratio1 As Single, color1 As Color,
+                                         ratio2 As Single, color2 As Color,
+                                         ratio3 As Single, color3 As Color)
             If rect.Width <= 10 OrElse rect.Height <= 4 Then Return
 
-            Dim g = e.Graphics
             g.SmoothingMode = SmoothingMode.AntiAlias
-
-            Dim femaleWidth As Integer = CInt(rect.Width * _gadFemaleRatio)
-            Dim maleWidth As Integer = CInt(rect.Width * _gadMaleRatio)
-            Dim otherWidth As Integer = rect.Width - femaleWidth - maleWidth
 
             Using bBg As New SolidBrush(CivicCalmTheme.ColorWell)
                 g.FillRectangle(bBg, rect)
             End Using
 
+            Dim w1 As Integer = CInt(rect.Width * ratio1)
+            Dim w2 As Integer = CInt(rect.Width * ratio2)
+            Dim w3 As Integer = If(ratio3 > 0.0F, Math.Max(0, rect.Width - w1 - w2), 0)
+
             Dim curX As Integer = 0
-            If femaleWidth > 0 Then
-                Using bFemale As New SolidBrush(CivicCalmTheme.ColorStatusReviewFg)
-                    g.FillRectangle(bFemale, New Rectangle(curX, 0, femaleWidth, rect.Height))
+            If w1 > 0 Then
+                Using b1 As New SolidBrush(color1)
+                    g.FillRectangle(b1, New Rectangle(curX, 0, w1, rect.Height))
                 End Using
-                curX += femaleWidth
+                curX += w1
             End If
 
-            If maleWidth > 0 Then
-                Using bMale As New SolidBrush(CivicCalmTheme.ColorInk)
-                    g.FillRectangle(bMale, New Rectangle(curX, 0, maleWidth, rect.Height))
+            If w2 > 0 Then
+                Using b2 As New SolidBrush(color2)
+                    g.FillRectangle(b2, New Rectangle(curX, 0, w2, rect.Height))
                 End Using
-                curX += maleWidth
+                curX += w2
             End If
 
-            If otherWidth > 0 Then
-                Using bOther As New SolidBrush(CivicCalmTheme.ColorInkMuted)
-                    g.FillRectangle(bOther, New Rectangle(curX, 0, otherWidth, rect.Height))
+            If w3 > 0 Then
+                Using b3 As New SolidBrush(color3)
+                    g.FillRectangle(b3, New Rectangle(curX, 0, w3, rect.Height))
                 End Using
             End If
 
@@ -633,13 +709,64 @@ Namespace BTA_OSG
 
             Dim thresholdDate = ResolveReportingPeriod()
             Dim results = CollectAnalytics(dtDocs, thresholdDate)
+            _lastPeriodHasApproved = results.HasApproved
+            _lastPeriodHasReleased = results.HasReleased
 
-            UpdateAnalyticsKpiCards(results)
-            PopulateMostRequestedTable(results)
-            PopulateSectionBreakdownTable(results)
-            UpdateGadDemographics(results)
+            Dim freezeRedraw = viewAnalytics.Visible AndAlso viewAnalytics.IsHandleCreated
+            If freezeRedraw Then UiBuffering.BeginUpdate(viewAnalytics)
+            Try
+                UpdateAnalyticsKpiCards(results)
+                PopulateMostRequestedTable(results)
+                PopulateSectionBreakdownTable(results)
+                UpdateGadDemographics(results)
+                UpdateSlaCompliance(results)
+            Finally
+                If freezeRedraw Then UiBuffering.EndUpdate(viewAnalytics)
+            End Try
 
-            lblStatusCount.Text = results.MatchedRows.Count.ToString("N0") & " Analyzed Records"
+            lblStatusCount.Text = FormatCountLabel(results.MatchedRows.Count, "Analyzed Records", "Analyzed Record")
+        End Sub
+
+        Private Function SelectedAnalyticsSection() As String
+            If cmbAnalyticsSection Is Nothing OrElse cmbAnalyticsSection.SelectedItem Is Nothing Then Return ""
+            Dim sec = cmbAnalyticsSection.SelectedItem.ToString()
+            Return If(sec.Equals(SectionNames.All, StringComparison.OrdinalIgnoreCase), "", sec)
+        End Function
+
+        Private Sub DrillDownFromCategoryRow()
+            If dgvMostRequested Is Nothing OrElse dgvMostRequested.CurrentRow Is Nothing Then Return
+            Dim cat = Convert.ToString(dgvMostRequested.CurrentRow.Cells("Category").Value)
+            If String.IsNullOrWhiteSpace(cat) Then Return
+            Dim sec = If(cmbAnalyticsSection IsNot Nothing AndAlso cmbAnalyticsSection.SelectedItem IsNot Nothing, cmbAnalyticsSection.SelectedItem.ToString(), "")
+            DrillDownToDashboard(sectionName:=sec, categoryName:=cat)
+        End Sub
+
+        Private Sub DrillDownFromSectionRow()
+            If dgvSectionBreakdown Is Nothing OrElse dgvSectionBreakdown.CurrentRow Is Nothing Then Return
+            Dim sec = Convert.ToString(dgvSectionBreakdown.CurrentRow.Cells("SectionName").Value)
+            If String.IsNullOrWhiteSpace(sec) Then Return
+            DrillDownToDashboard(sectionName:=sec)
+        End Sub
+
+        Private Sub DrillDownToDashboard(Optional sectionName As String = "", Optional categoryName As String = "", Optional statusDisplay As String = "")
+            If cmbDashSection IsNot Nothing AndAlso cmbDashSection.Enabled Then
+                If String.IsNullOrWhiteSpace(sectionName) Then
+                    cmbDashSection.SelectedIndex = 0
+                Else
+                    Dim secIdx = cmbDashSection.Items.IndexOf(sectionName)
+                    If secIdx >= 0 Then cmbDashSection.SelectedIndex = secIdx
+                End If
+            End If
+            If cmbDashCategory IsNot Nothing Then
+                If String.IsNullOrWhiteSpace(categoryName) Then
+                    cmbDashCategory.SelectedIndex = 0
+                Else
+                    Dim catIdx = cmbDashCategory.Items.IndexOf(categoryName)
+                    If catIdx >= 0 Then cmbDashCategory.SelectedIndex = catIdx
+                End If
+            End If
+            FilterDashboardByStatus(statusDisplay)
+            SwitchNavView(0)
         End Sub
 
         ''' <summary>
@@ -670,16 +797,18 @@ Namespace BTA_OSG
         End Function
 
         Friend Function CollectAnalytics(dtDocs As DataTable, thresholdDate As DateTime) As AnalyticsSummary
-            Dim selSection = If(cmbAnalyticsSection.SelectedItem, "All Sections").ToString()
+            Dim selSection = If(cmbAnalyticsSection.SelectedItem, SectionNames.All).ToString()
             Dim results As New AnalyticsSummary()
 
-            Dim knownSections = New String() {"Records Section", "Secretariat", "Legislative Section", "Finance Section", "Travel Section"}
+            Dim knownSections = SectionNames.DeskNames
             For Each sec In knownSections
                 results.SectionStats(sec) = New SectionDeskStats With {.SectionName = sec}
             Next
 
             Dim totalVelocityDays As Double = 0.0
             Dim velocityCount As Integer = 0
+            Dim hasDeadlineCol = dtDocs.Columns.Contains("TargetDeadlineUTC")
+            Dim nowLocal = DateTime.Now
 
             ' The row walk runs under the store lock: the replay worker mutates the same
             ' Documents table on sync ticks, and an unlocked enumeration throws mid-loop.
@@ -693,15 +822,18 @@ Namespace BTA_OSG
                 End If
 
                 Dim sec = RowAssignedSection(row)
-                If Not selSection.Equals("All Sections", StringComparison.OrdinalIgnoreCase) AndAlso Not sec.Equals(selSection, StringComparison.OrdinalIgnoreCase) Then
+                If Not selSection.Equals(SectionNames.All, StringComparison.OrdinalIgnoreCase) AndAlso Not sec.Equals(selSection, StringComparison.OrdinalIgnoreCase) Then
                     Continue For
                 End If
 
                 results.MatchedRows.Add(row)
 
                 Dim st = row("CurrentStatus").ToString().ToUpperInvariant()
-                If st.Contains("APPROVED") OrElse st.Contains("RELEASED") Then
+                Dim isDoneStatus = st.Contains("APPROVED") OrElse st.Contains("RELEASED") OrElse st = "FILED" OrElse st = "COMPLETED" OrElse st = "ARCHIVED"
+                If isDoneStatus Then
                     results.TotalApproved += 1
+                    If st.Contains("APPROVED") Then results.HasApproved = True
+                    If st.Contains("RELEASED") OrElse st = "FILED" OrElse st = "COMPLETED" OrElse st = "ARCHIVED" Then results.HasReleased = True
                 ElseIf st.Contains("REVISION") OrElse st.Contains("REJECT") Then
                     results.TotalPending += 1
                 End If
@@ -709,7 +841,7 @@ Namespace BTA_OSG
                 ' Document age (days between received and now) is capped at 90 so one ancient
                 ' mirrored row cannot dominate the average; the card is labeled "AVG AGE OF
                 ' DOCUMENTS" because that is exactly what this measures.
-                Dim elapsed = (DateTime.Now - recDate).TotalDays
+                Dim elapsed = (nowLocal - recDate).TotalDays
                 If elapsed >= 0 Then
                     totalVelocityDays += Math.Min(elapsed, 90.0)
                     velocityCount += 1
@@ -731,7 +863,7 @@ Namespace BTA_OSG
                 statObj.TotalAssigned += 1
                 If st.Contains("REVIEW") Then statObj.InReview += 1
                 If st.Contains("REVISION") Then statObj.ForRevision += 1
-                If st.Contains("APPROVED") OrElse st.Contains("RELEASED") Then statObj.ApprovedReleased += 1
+                If isDoneStatus Then statObj.ApprovedReleased += 1
 
                 Dim gnd = InferRequesterGender(row)
                 If gnd.Equals("Female", StringComparison.OrdinalIgnoreCase) Then
@@ -740,6 +872,21 @@ Namespace BTA_OSG
                     results.MaleCount += 1
                 Else
                     results.OtherCount += 1
+                End If
+
+                Dim rawDeadline As String = If(hasDeadlineCol AndAlso Not IsDBNull(row("TargetDeadlineUTC")),
+                                               row("TargetDeadlineUTC").ToString(),
+                                               String.Empty)
+                Dim slaBg As Color
+                Dim slaFg As Color
+                If DataGridStyler.DeadlineTint(rawDeadline, row("CurrentStatus").ToString(), slaBg, slaFg) Then
+                    If slaFg = CivicCalmTheme.ColorDanger Then
+                        results.SlaOverdueCount += 1
+                    Else
+                        results.SlaDueSoonCount += 1
+                    End If
+                Else
+                    results.SlaOnTrackCount += 1
                 End If
                 Next
             End SyncLock
@@ -759,8 +906,8 @@ Namespace BTA_OSG
         End Function
 
         Private Shared Function RowAssignedSection(row As DataRow) As String
-            Dim sec = If(row.Table.Columns.Contains("AssignedSection") AndAlso Not IsDBNull(row("AssignedSection")), row("AssignedSection").ToString(), "Records Section")
-            If String.IsNullOrWhiteSpace(sec) Then sec = "Records Section"
+            Dim sec = If(row.Table.Columns.Contains("AssignedSection") AndAlso Not IsDBNull(row("AssignedSection")), row("AssignedSection").ToString(), SectionNames.Records)
+            If String.IsNullOrWhiteSpace(sec) Then sec = SectionNames.Records
             Return sec
         End Function
 
@@ -826,6 +973,7 @@ Namespace BTA_OSG
                 DataGridStyler.SetEmptyState(dgvMostRequested, lblMostRequestedWatermark, "No document requests recorded in this reporting period.")
             Else
                 DataGridStyler.SetPopulatedState(dgvMostRequested, lblMostRequestedWatermark)
+                dgvMostRequested.ClearSelection()
             End If
 
             If pnlMostReqChart IsNot Nothing Then pnlMostReqChart.Invalidate()
@@ -840,8 +988,9 @@ Namespace BTA_OSG
             dtSec.Columns.Add("ApprovedReleased", GetType(Integer))
 
             _sectionChartItems.Clear()
-            For Each kvp In results.SectionStats
-                Dim s = kvp.Value
+            ' Put stations with active workload at the top so dynamic desks (e.g. Secretary-General,
+            ' Archived / Released) are never pushed past row 5 and hidden from the grid or bar chart.
+            For Each s In results.SectionStats.Values.OrderByDescending(Function(item) item.TotalAssigned)
                 dtSec.Rows.Add(s.SectionName, s.TotalAssigned, s.InReview, s.ForRevision, s.ApprovedReleased)
                 _sectionChartItems.Add(s)
             Next
@@ -852,6 +1001,7 @@ Namespace BTA_OSG
                 DataGridStyler.SetEmptyState(dgvSectionBreakdown, lblSectionWatermark, "No section desk activity in this reporting period.")
             Else
                 DataGridStyler.SetPopulatedState(dgvSectionBreakdown, lblSectionWatermark)
+                dgvSectionBreakdown.ClearSelection()
             End If
 
             If pnlSectionChart IsNot Nothing Then pnlSectionChart.Invalidate()
@@ -865,17 +1015,17 @@ Namespace BTA_OSG
                 Dim mPct = (results.MaleCount / CDbl(gadTotal)) * 100.0
                 Dim oPct = (results.OtherCount / CDbl(gadTotal)) * 100.0
 
-                lblGadFemaleCount.Text = $"• Female: {results.FemaleCount} ({fPct:F1}%)"
-                lblGadMaleCount.Text = $"• Male: {results.MaleCount} ({mPct:F1}%)"
-                lblGadUndisclosedCount.Text = $"• Prefer not to say: {results.OtherCount} ({oPct:F1}%)"
+                lblGadFemaleCount.Text = $"Female: {results.FemaleCount} ({fPct:F1}%)"
+                lblGadMaleCount.Text = $"Male: {results.MaleCount} ({mPct:F1}%)"
+                lblGadUndisclosedCount.Text = $"Prefer not to say: {results.OtherCount} ({oPct:F1}%)"
 
                 _gadFemaleRatio = CSng(results.FemaleCount / CDbl(gadTotal))
                 _gadMaleRatio = CSng(results.MaleCount / CDbl(gadTotal))
                 _gadOtherRatio = CSng(results.OtherCount / CDbl(gadTotal))
             Else
-                lblGadFemaleCount.Text = "• Female: 0 (0.0%)"
-                lblGadMaleCount.Text = "• Male: 0 (0.0%)"
-                lblGadUndisclosedCount.Text = "• Prefer not to say: 0 (0.0%)"
+                lblGadFemaleCount.Text = "Female: 0 (0.0%)"
+                lblGadMaleCount.Text = "Male: 0 (0.0%)"
+                lblGadUndisclosedCount.Text = "Prefer not to say: 0 (0.0%)"
                 _gadFemaleRatio = 0.0F
                 _gadMaleRatio = 0.0F
                 _gadOtherRatio = 0.0F
@@ -896,28 +1046,33 @@ Namespace BTA_OSG
                         Case "Rank"
                             col.HeaderText = "#"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter
                             col.MinimumWidth = 35
                             col.FillWeight = 35
                         Case "Category"
                             col.HeaderText = "Category"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleLeft
                             col.MinimumWidth = 130
                             col.FillWeight = 200
                         Case "RequestCount"
                             col.HeaderText = "Requests"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight
                             col.DefaultCellStyle.Font = CivicCalmTheme.FontTabular
                             col.MinimumWidth = 70
                             col.FillWeight = 75
                         Case "SharePercent"
                             col.HeaderText = "Share"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight
                             col.DefaultCellStyle.Font = CivicCalmTheme.FontTabular
                             col.MinimumWidth = 60
                             col.FillWeight = 65
                         Case "LatestRequest"
                             col.HeaderText = "Latest Ingest"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter
                             col.MinimumWidth = 85
                             col.FillWeight = 90
                     End Select
@@ -942,29 +1097,34 @@ Namespace BTA_OSG
                         Case "SectionName"
                             col.HeaderText = "Section Desk"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleLeft
                             col.MinimumWidth = 120
                             col.FillWeight = 180
                         Case "TotalAssigned"
                             col.HeaderText = "Assigned"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight
                             col.DefaultCellStyle.Font = CivicCalmTheme.FontTabular
                             col.MinimumWidth = 65
                             col.FillWeight = 70
                         Case "InReview"
                             col.HeaderText = "In Review"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight
                             col.DefaultCellStyle.Font = CivicCalmTheme.FontTabular
                             col.MinimumWidth = 70
                             col.FillWeight = 75
                         Case "ForRevision"
                             col.HeaderText = "Revision"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight
                             col.DefaultCellStyle.Font = CivicCalmTheme.FontTabular
                             col.MinimumWidth = 65
                             col.FillWeight = 70
                         Case "ApprovedReleased"
                             col.HeaderText = "Released"
                             col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight
+                            col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight
                             col.DefaultCellStyle.Font = CivicCalmTheme.FontTabular
                             col.MinimumWidth = 65
                             col.FillWeight = 70
@@ -999,6 +1159,8 @@ Namespace BTA_OSG
         Friend Class AnalyticsSummary
             Public ReadOnly MatchedRows As New List(Of DataRow)()
             Public Property TotalApproved As Integer = 0
+            Public Property HasApproved As Boolean = False
+            Public Property HasReleased As Boolean = False
             Public Property TotalPending As Integer = 0
             Public Property AvgVelocityDays As Double = 0.0
             Public ReadOnly CategoryCounts As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
@@ -1007,6 +1169,9 @@ Namespace BTA_OSG
             Public Property FemaleCount As Integer = 0
             Public Property MaleCount As Integer = 0
             Public Property OtherCount As Integer = 0
+            Public Property SlaOnTrackCount As Integer = 0
+            Public Property SlaDueSoonCount As Integer = 0
+            Public Property SlaOverdueCount As Integer = 0
         End Class
     End Class
 End Namespace

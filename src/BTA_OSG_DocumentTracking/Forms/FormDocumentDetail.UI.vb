@@ -14,9 +14,8 @@ Namespace BTA_OSG
                 .Dock = DockStyle.Top,
                 .AutoSize = True,
                 .AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                .MinimumSize = New Size(0, 135),
                 .BackColor = CivicCalmTheme.ColorSurface,
-                .Padding = New Padding(20, 14, 20, 14)
+                .Padding = New Padding(20, 12, 20, 10)
             }
 
             Dim pnlBorderBottom As New Panel With {
@@ -27,19 +26,25 @@ Namespace BTA_OSG
             pnlHeader.Controls.Add(pnlBorderBottom)
 
             Dim tblHeader As New TableLayoutPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 2,
-                .RowCount = 1,
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .ColumnCount = 1,
+                .RowCount = 2,
                 .BackColor = CivicCalmTheme.ColorSurface
             }
-            tblHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 55.0F))
-            tblHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 45.0F))
+            tblHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+            tblHeader.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            tblHeader.RowStyles.Add(New RowStyle(SizeType.AutoSize))
 
             Dim pnlTitles As New FlowLayoutPanel With {
                 .Dock = DockStyle.Fill,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 .FlowDirection = FlowDirection.TopDown,
                 .WrapContents = False,
-                .BackColor = CivicCalmTheme.ColorSurface
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Margin = New Padding(0, 0, 0, 8)
             }
 
             lblCode = New Label With {
@@ -55,65 +60,115 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontSectionHeader,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .AutoSize = True,
-                .Margin = New Padding(0, 0, 0, 4)
+                .Margin = New Padding(0, 0, 0, 6)
             }
 
+            Dim flwMeta As New FlowLayoutPanel With {
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .FlowDirection = FlowDirection.LeftToRight,
+                .WrapContents = False,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Margin = New Padding(0)
+            }
+
+            lblHeaderPill = New Label With {
+                .Text = DocumentStatus.DisplayName(DocRow("CurrentStatus").ToString()),
+                .Font = CivicCalmTheme.FontFieldLabel,
+                .AutoSize = True,
+                .Padding = New Padding(10, 3, 10, 3),
+                .Margin = New Padding(0, 0, 10, 0),
+                .TextAlign = ContentAlignment.MiddleCenter
+            }
+            ApplyHeaderPillColors(DocRow("CurrentStatus").ToString())
+
             lblStatusBadge = New Label With {
-                .Text = String.Format("Status: {0}   |   Section: {1}   |   Staff: {2}", DocumentStatus.DisplayName(DocRow("CurrentStatus").ToString()), DocRow("AssignedSection"), DocRow("AssignedStaff")),
+                .Text = String.Format("Section: {0}   •   Staff: {1}", DocRow("AssignedSection"), DocRow("AssignedStaff")),
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
-                .AutoSize = True
+                .AutoSize = True,
+                .Margin = New Padding(0, 3, 0, 0)
             }
-            pnlTitles.Controls.AddRange(New Control() {lblCode, lblTitle, lblStatusBadge})
+            flwMeta.Controls.AddRange(New Control() {lblHeaderPill, lblStatusBadge})
+            pnlTitles.Controls.AddRange(New Control() {lblCode, lblTitle, flwMeta})
 
             Dim pnlActions = CreateActionsPanel()
 
             tblHeader.Controls.Add(pnlTitles, 0, 0)
-            tblHeader.Controls.Add(pnlActions, 1, 0)
+            tblHeader.Controls.Add(pnlActions, 0, 1)
             pnlHeader.Controls.Add(tblHeader)
+        End Sub
+
+        Private Sub ApplyHeaderPillColors(statusCode As String)
+            If lblHeaderPill Is Nothing Then Return
+            Dim bg As Color = Nothing
+            Dim fg As Color = Nothing
+            If DataGridStyler.BoldStatusColors(statusCode, bg, fg) Then
+                lblHeaderPill.BackColor = bg
+                lblHeaderPill.ForeColor = fg
+            Else
+                lblHeaderPill.BackColor = CivicCalmTheme.ColorBadgePendingBg
+                lblHeaderPill.ForeColor = CivicCalmTheme.ColorBadgeText
+            End If
         End Sub
 
         Private Function CreateActionsPanel() As FlowLayoutPanel
             Dim pnlActions As New FlowLayoutPanel With {
                 .Dock = DockStyle.Fill,
-                .FlowDirection = FlowDirection.RightToLeft,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .FlowDirection = FlowDirection.LeftToRight,
                 .WrapContents = True,
-                .BackColor = CivicCalmTheme.ColorSurface
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Margin = New Padding(0)
             }
 
-            btnClose = CivicCalmTheme.CreateIconButton("&Close", "x", 14, margin:=New Padding(4, 2, 0, 2))
-            AddHandler btnClose.Click, Sub() Me.Close()
-
-            btnLaunchPdf = CivicCalmTheme.CreateIconButton("&Open Link", "folder-open", margin:=New Padding(4, 2, 0, 2))
-            AddHandler btnLaunchPdf.Click, AddressOf OnLaunchPDF
-
-            btnMove = CivicCalmTheme.CreateIconButton("&Transfer Storage", "archive", margin:=New Padding(4, 2, 0, 2))
-            AddHandler btnMove.Click, AddressOf OnMoveStorage
-
-            btnRoute = CivicCalmTheme.CreateIconButton("&Route", "arrows-split", margin:=New Padding(4, 2, 0, 2))
-            AddHandler btnRoute.Click, AddressOf OnRouteDocument
-
-            btnRelease = CivicCalmTheme.CreateIconButton("Re&lease Doc", "sparkle", backColor:=CivicCalmTheme.ColorAccentSG, margin:=New Padding(4, 2, 0, 2))
-            AddHandler btnRelease.Click, AddressOf OnRelease
-
-            btnApprove = CivicCalmTheme.CreateIconButton("&Approve Doc", "check", backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(4, 2, 0, 2))
-            AddHandler btnApprove.Click, AddressOf OnApprove
-
-            btnResubmit = CivicCalmTheme.CreateIconButton("Re&submit", "arrow-clockwise", backColor:=CivicCalmTheme.ColorInfo, margin:=New Padding(4, 2, 0, 2))
-            AddHandler btnResubmit.Click, AddressOf OnResubmit
-
-            btnRequestRevision = CivicCalmTheme.CreateIconButton("Request Re&vision", "x", backColor:=CivicCalmTheme.ColorDanger, margin:=New Padding(4, 2, 0, 2))
+            btnRequestRevision = CivicCalmTheme.CreateIconButton("Re&vise", "arrow-clockwise", 14, backColor:=CivicCalmTheme.ColorBadgeRevisionBg, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
             AddHandler btnRequestRevision.Click, AddressOf OnRequestRevision
 
-            btnVoid = CivicCalmTheme.CreateIconButton("Voi&d Document", "x", 14, backColor:=CivicCalmTheme.ColorDanger, margin:=New Padding(4, 2, 0, 2))
+            btnApprove = CivicCalmTheme.CreateIconButton("&Approve", "check", 14, backColor:=CivicCalmTheme.ColorPrimary, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnApprove.Click, AddressOf OnApprove
+
+            btnResubmit = CivicCalmTheme.CreateIconButton("Re&submit", "arrow-clockwise", 14, backColor:=CivicCalmTheme.ColorInfo, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnResubmit.Click, AddressOf OnResubmit
+
+            btnRelease = CivicCalmTheme.CreateIconButton("Re&lease", "sparkle", 14, backColor:=CivicCalmTheme.ColorAccentSG, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnRelease.Click, AddressOf OnRelease
+
+            btnArchive = CivicCalmTheme.CreateIconButton("Ma&rk Filed", "archive", 14, backColor:=CivicCalmTheme.ColorBadgeApprovedBg, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnArchive.Click, AddressOf OnArchive
+
+            btnReopen = CivicCalmTheme.CreateIconButton("Reop&en", "arrow-clockwise", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnReopen.Click, AddressOf OnReopenReview
+
+            btnRoute = CivicCalmTheme.CreateIconButton("&Route", "arrows-split", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnRoute.Click, AddressOf OnRouteDocument
+
+            btnMove = CivicCalmTheme.CreateIconButton("&Move Storage", "archive", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnMove.Click, AddressOf OnMoveStorage
+
+            btnAttachLink = CivicCalmTheme.CreateIconButton("Attach Lin&k", "file-text", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnAttachLink.Click, AddressOf OnAttachLink
+
+            btnLaunchPdf = CivicCalmTheme.CreateIconButton("&Open Link", "folder-open", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnLaunchPdf.Click, AddressOf OnLaunchPDF
+
+            btnRoutingSlip = CivicCalmTheme.CreateIconButton("&Print Slip", "printer", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnRoutingSlip.Click, AddressOf OnPrintRoutingSlip
+
+            btnVoid = CivicCalmTheme.CreateIconButton("Voi&d", "x", 14, backColor:=CivicCalmTheme.ColorBadgeRevisionBg, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
             AddHandler btnVoid.Click, AddressOf OnVoidDocument
 
-            btnRoutingSlip = CivicCalmTheme.CreateIconButton("&Print Routing Slip", "printer", margin:=New Padding(4, 2, 0, 2))
-            AddHandler btnRoutingSlip.Click, AddressOf OnPrintRoutingSlip
+            btnClose = CivicCalmTheme.CreateIconButton("&Close", "x", 14, minHeight:=30, margin:=New Padding(0, 2, 0, 2))
+            AddHandler btnClose.Click, Sub() Me.Close()
 
             Me.CancelButton = btnClose
 
-            pnlActions.Controls.AddRange(New Control() {btnClose, btnRoutingSlip, btnLaunchPdf, btnMove, btnRoute, btnRelease, btnApprove, btnResubmit, btnRequestRevision, btnVoid})
+            Dim barButtons = New Button() {btnRequestRevision, btnApprove, btnResubmit, btnRelease, btnArchive, btnReopen, btnRoute, btnMove, btnAttachLink, btnLaunchPdf, btnRoutingSlip, btnVoid, btnClose}
+            For Each b In barButtons
+                b.Padding = New Padding(6, 0, 8, 0)
+            Next
+            pnlActions.Controls.AddRange(barButtons)
             Return pnlActions
         End Function
 
@@ -187,6 +242,7 @@ Namespace BTA_OSG
                 .Padding = New Padding(12, 6, 12, 6)
             }
             btnAckDirective = CivicCalmTheme.CreateIconButton("&Acknowledge Directive", "check", 16, minHeight:=32)
+            btnAckDirective.Visible = False
             AddHandler btnAckDirective.Click, AddressOf OnAcknowledgeDirective
             AddHandler dgvDirectives.SelectionChanged, Sub() UpdateAcknowledgeButtonState()
             flwDirActions.Controls.Add(btnAckDirective)
@@ -345,8 +401,23 @@ Namespace BTA_OSG
             AddOverviewRow("Originating Office:", DocRow("OriginatingOffice").ToString())
             AddOverviewRow("Destination Office:", DocRow("DestinationOffice").ToString())
             AddOverviewRow("Date Received / Registered:", FormatStoredDate(DocRow("DateReceived").ToString()))
-            AddOverviewRow("Target Deadline:", FormatStoredDate(DocRow("TargetDeadlineUTC").ToString()))
-            AddOverviewRow("Current Processing Status:", DocumentStatus.DisplayName(DocRow("CurrentStatus").ToString()))
+            Dim rawDue = DocRow("TargetDeadlineUTC").ToString()
+            Dim dueBg As Color = Nothing
+            Dim dueFg As Color = Nothing
+            If DataGridStyler.DeadlineTint(rawDue, DocRow("CurrentStatus").ToString(), dueBg, dueFg) Then
+                Dim dueBadgeBg = If(dueFg = CivicCalmTheme.ColorDanger, CivicCalmTheme.ColorBadgeRevisionBg, CivicCalmTheme.ColorBadgeReceivedBg)
+                AddOverviewRow("Target Deadline:", FormatStoredDate(rawDue), badgeBg:=dueBadgeBg, badgeFg:=CivicCalmTheme.ColorBadgeText)
+            Else
+                AddOverviewRow("Target Deadline:", FormatStoredDate(rawDue))
+            End If
+            Dim stBg As Color = Nothing
+            Dim stFg As Color = Nothing
+            Dim stCode = DocRow("CurrentStatus").ToString()
+            If DataGridStyler.BoldStatusColors(stCode, stBg, stFg) Then
+                AddOverviewRow("Current Processing Status:", DocumentStatus.DisplayName(stCode), badgeBg:=stBg, badgeFg:=stFg)
+            Else
+                AddOverviewRow("Current Processing Status:", DocumentStatus.DisplayName(stCode))
+            End If
             AddOverviewRow("Assigned OSG Staff Member:", DocRow("AssignedStaff").ToString())
             AddOverviewRow("Last Action Taken:", DocRow("LastActionTaken").ToString())
             AddOverviewRow("Revision Punchlist Notes:", DocRow("RevisionPunchlist").ToString())
@@ -390,32 +461,28 @@ Namespace BTA_OSG
             }
 
             ' Deny-by-default so the external-browser escape hatch obeys the same gate as
-            ' the preview tab and the launch button.
+            ' the preview tab and refuses invalid or non-HTTPS/PDF URLs up front.
             Dim canSoftCopyUser As Boolean = False
             If MainFrm.CurrentUser IsNot Nothing AndAlso MainFrm.CurrentUser.Table.Columns.Contains("CanSoftCopy") AndAlso Not IsDBNull(MainFrm.CurrentUser("CanSoftCopy")) Then
                 canSoftCopyUser = Convert.ToBoolean(MainFrm.CurrentUser("CanSoftCopy"))
             End If
+            Dim rawSoftCopyUrl As String = If(IsDBNull(DocRow("GDriveURL")), "", DocRow("GDriveURL").ToString().Trim())
+            Dim urlCheckError As String = ""
+            Dim hasValidSoftCopyUrl As Boolean = Not String.IsNullOrEmpty(rawSoftCopyUrl) AndAlso EmbeddedDB.ValidateGDriveURL(rawSoftCopyUrl, urlCheckError)
 
-            Dim btnOpenExt As New Button With {
-                .Text = "Open in E&xternal Browser",
-                .Size = New Size(180, 28),
-                .Font = CivicCalmTheme.FontMicrocopy,
-                .BackColor = CivicCalmTheme.ColorWell,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .FlatStyle = FlatStyle.Flat,
-                .Enabled = canSoftCopyUser
-            }
-            btnOpenExt.FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
-            AddHandler btnOpenExt.Click, AddressOf OnLaunchPDF
+            btnPreviewOpenExt = CivicCalmTheme.CreateIconButton("Open in E&xternal Browser", "folder-open", 14, minHeight:=30)
+            btnPreviewOpenExt.Margin = New Padding(0)
+            btnPreviewOpenExt.Enabled = canSoftCopyUser AndAlso hasValidSoftCopyUrl
+            AddHandler btnPreviewOpenExt.Click, AddressOf OnLaunchPDF
 
-            Dim lblUrlInfo As New Label With {
-                .Text = "Source: " & WrapSoftCopyLink(DocRow("GDriveURL").ToString()),
+            lblPreviewUrlInfo = New Label With {
+                .Text = "Source: " & WrapSoftCopyLink(rawSoftCopyUrl),
                 .Font = CivicCalmTheme.FontMicrocopy,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .AutoSize = True,
-                .Margin = New Padding(12, 6, 0, 0)
+                .Margin = New Padding(12, 7, 0, 0)
             }
-            pnlTopBar.Controls.AddRange(New Control() {btnOpenExt, lblUrlInfo})
+            pnlTopBar.Controls.AddRange(New Control() {btnPreviewOpenExt, lblPreviewUrlInfo})
 
             wvPreview = New Microsoft.Web.WebView2.WinForms.WebView2 With {
                 .Dock = DockStyle.Fill,
@@ -438,28 +505,33 @@ Namespace BTA_OSG
             tabPreview.Controls.Add(pnlPreviewContainer)
         End Sub
 
-        Private Sub AddOverviewRow(label As String, value As String)
+        Private Sub AddOverviewRow(label As String, value As String, Optional badgeBg As Color = Nothing, Optional badgeFg As Color = Nothing)
+            Dim rowIndex = pnlOverviewTable.RowCount
+            Dim rowSurface = If(rowIndex Mod 2 = 0, CivicCalmTheme.ColorSurface, CivicCalmTheme.ColorCanvas)
+
             Dim lblField As New Label With {
                 .Text = label,
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
+                .BackColor = rowSurface,
                 .Dock = DockStyle.Fill,
                 .TextAlign = ContentAlignment.MiddleLeft,
                 .Padding = New Padding(8),
                 .AutoSize = True
             }
 
+            Dim hasBadge = (badgeBg <> Color.Empty AndAlso badgeFg <> Color.Empty)
             Dim lblVal As New Label With {
                 .Text = If(String.IsNullOrWhiteSpace(value), "(None Specified)", value),
-                .Font = CivicCalmTheme.FontBody,
-                .ForeColor = CivicCalmTheme.ColorInk,
+                .Font = If(hasBadge, CivicCalmTheme.FontFieldLabel, CivicCalmTheme.FontBody),
+                .ForeColor = If(hasBadge, badgeFg, CivicCalmTheme.ColorInk),
+                .BackColor = If(hasBadge, badgeBg, rowSurface),
                 .Dock = DockStyle.Fill,
                 .TextAlign = ContentAlignment.MiddleLeft,
                 .Padding = New Padding(8),
                 .AutoSize = True
             }
 
-            Dim rowIndex = pnlOverviewTable.RowCount
             pnlOverviewTable.RowCount += 1
             pnlOverviewTable.Controls.Add(lblField, 0, rowIndex)
             pnlOverviewTable.Controls.Add(lblVal, 1, rowIndex)
@@ -543,23 +615,10 @@ Namespace BTA_OSG
             dgvSteps.DataSource = dt
             ShowGridState(dgvSteps, lblStepsWatermark, "Pipeline steps appear here once the document is registered.")
             DataGridStyler.FormatStepsColumns(dgvSteps)
-
-            For Each row As DataGridViewRow In dgvSteps.Rows
-                If row.Cells("Status").Value IsNot Nothing Then
-                    Dim st = row.Cells("Status").Value.ToString()
-                    If st.Contains("CURRENT") Then
-                        row.DefaultCellStyle.BackColor = CivicCalmTheme.ColorStatusReviewBg
-                        row.DefaultCellStyle.Font = CivicCalmTheme.FontFieldLabel
-                        row.DefaultCellStyle.ForeColor = CivicCalmTheme.ColorStatusReviewFg
-                    ElseIf st = "COMPLETED" Then
-                        row.Cells("Status").Style.ForeColor = CivicCalmTheme.ColorStatusApprovedFg
-                    Else
-                        row.Cells("Status").Style.ForeColor = CivicCalmTheme.ColorStatusPendingFg
-                    End If
-                End If
-            Next
+            ' Step status pills are painted dynamically in DataGridStyler.FormatStepStatusCell via
+            ' CellFormatting so unselected TabPages never drop styling before rows materialize.
             dgvSteps.ClearSelection()
-            dgvSteps.AutoResizeRows(DataGridViewAutoSizeRowsMode.AllCells)
+            If dgvSteps.RowCount > 0 Then dgvSteps.AutoResizeRows(DataGridViewAutoSizeRowsMode.AllCells)
         End Sub
     End Class
 End Namespace

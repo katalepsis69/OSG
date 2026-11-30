@@ -209,7 +209,7 @@ Namespace BTA_OSG
             End If
 
             Dim fullName = txtFullName.Text.Trim()
-            Dim cardUid = New String(txtCardUid.Text.Where(Function(c) Not Char.IsControl(c)).ToArray()).Trim().ToUpperInvariant()
+            Dim cardUid = EmbeddedDB.SanitizeCardUid(txtCardUid.Text)
             Dim desk = txtDesk.Text.Trim()
             If desk.Length = 0 Then desk = "ICT / Systems Administration"
 

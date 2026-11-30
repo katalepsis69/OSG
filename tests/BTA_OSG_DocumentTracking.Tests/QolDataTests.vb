@@ -30,9 +30,17 @@ Public Class QolDataTests
 
     <TestMethod>
     Public Sub FilterableStatusCodes_EveryCodeHasDisplayName()
+        Dim names As New System.Collections.Generic.HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
         For Each code As String In DocumentStatus.FilterableStatusCodes
-            Assert.IsFalse(String.IsNullOrWhiteSpace(DocumentStatus.DisplayName(code)), code & " must present a display name")
+            Dim shown = DocumentStatus.DisplayName(code)
+            Assert.IsFalse(String.IsNullOrWhiteSpace(shown), code & " must present a display name")
+            Assert.IsTrue(names.Add(shown), "Duplicate display name '" & shown & "' makes status filter ambiguous.")
         Next
+        Assert.AreEqual("Routed", DocumentStatus.DisplayName("ROUTED"))
+        Assert.AreEqual("In Progress", DocumentStatus.DisplayName("IN_PROGRESS"))
+        Assert.AreEqual("Completed", DocumentStatus.DisplayName("COMPLETED"))
+        Assert.AreEqual("Archived", DocumentStatus.DisplayName("ARCHIVED"))
+        Assert.AreEqual("Cancelled", DocumentStatus.DisplayName("CANCELLED"))
     End Sub
 
     <TestMethod>
@@ -118,6 +126,10 @@ Public Class QolDataTests
 
         Assert.IsTrue(DataGridStyler.StatusColors("RECEIVED", bg, fg))
         Assert.AreEqual(CivicCalmTheme.ColorStatusReceivedBg, bg)
+
+        For Each code As String In DocumentStatus.FilterableStatusCodes
+            Assert.IsTrue(DataGridStyler.StatusColors(code, bg, fg), code & " must have a StatusColors pair.")
+        Next
 
         Assert.IsFalse(DataGridStyler.StatusColors("TOTALLY_UNKNOWN", bg, fg), "unknown codes refuse so callers keep their stored text")
         Assert.IsFalse(DataGridStyler.StatusColors("", bg, fg), "empty refuses")

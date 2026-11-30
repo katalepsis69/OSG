@@ -200,8 +200,30 @@ Namespace BTA_OSG.Tests
 
         <TestMethod>
         Public Sub ThemeTokens_AccentSG_MeetsWcagContrastRequirements()
-            Assert.AreEqual(ColorTranslator.FromHtml("#8C6414"), CivicCalmTheme.ColorAccentSG)
+            ' The old pin checked one hex value; the property its name claims is the
+            ' WCAG AAA line AGENTS.md Rule 7 names, so assert the ratio directly.
+            Assert.IsTrue(ContrastRatio(CivicCalmTheme.ColorAccentSG, CivicCalmTheme.ColorAccentSoft) >= 7.0,
+                          "SG gold on its soft wash must meet WCAG AAA (7:1).")
+            Assert.IsTrue(ContrastRatio(CivicCalmTheme.ColorAccentSG, Color.White) >= 7.0,
+                          "SG gold on white must meet WCAG AAA (7:1).")
         End Sub
+
+        Private Shared Function ContrastRatio(a As Color, b As Color) As Double
+            Dim la = RelativeLuminance(a)
+            Dim lb = RelativeLuminance(b)
+            Dim lighter = Math.Max(la, lb)
+            Dim darker = Math.Min(la, lb)
+            Return (lighter + 0.05) / (darker + 0.05)
+        End Function
+
+        Private Shared Function RelativeLuminance(c As Color) As Double
+            Return 0.2126 * Linearize(c.R) + 0.7152 * Linearize(c.G) + 0.0722 * Linearize(c.B)
+        End Function
+
+        Private Shared Function Linearize(channel As Integer) As Double
+            Dim v = channel / 255.0
+            Return If(v <= 0.03928, v / 12.92, Math.Pow((v + 0.055) / 1.055, 2.4))
+        End Function
 
         <TestMethod>
         Public Sub EscapeRowFilter_SanitizesSpecialCharacters_PreventsEvaluateException()
@@ -410,8 +432,8 @@ Namespace BTA_OSG.Tests
                     Assert.AreEqual("For Review", Convert.ToString(dgv.Rows(0).Cells("CurrentStatus").FormattedValue))
                     Assert.AreEqual("Received", Convert.ToString(dgv.Rows(1).Cells("CurrentStatus").FormattedValue))
                     Assert.AreEqual("Released", Convert.ToString(dgv.Rows(2).Cells("CurrentStatus").FormattedValue))
-                    Assert.AreEqual(CivicCalmTheme.ColorStatusReviewBg, renderedBackColor, "review badge fill")
-                    Assert.AreEqual(CivicCalmTheme.ColorStatusReviewFg, renderedForeColor, "review badge ink")
+                    Assert.AreEqual(CivicCalmTheme.ColorBadgeReviewBg, renderedBackColor, "review badge bold fill")
+                    Assert.AreEqual(CivicCalmTheme.ColorBadgeText, renderedForeColor, "review badge white ink")
                     Assert.AreEqual(8, dgv.Columns("CurrentStatus").DefaultCellStyle.Padding.Left, "badge gutter keeps the fill off the neighbouring column")
                 End Using
             End Using

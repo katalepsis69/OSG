@@ -80,7 +80,7 @@ Namespace BTA_OSG
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .ForeColor = CivicCalmTheme.ColorInk
             }
-            cmbSection.Items.AddRange(New Object() {"Secretariat", "Legislative Section", "Finance Section", "Travel Section", "Records Section"})
+            cmbSection.Items.AddRange(New Object() {SectionNames.Secretariat, SectionNames.Legislative, SectionNames.Finance, SectionNames.Travel, SectionNames.Records})
             Dim secIdx = cmbSection.Items.IndexOf(defaultSection)
             cmbSection.SelectedIndex = If(secIdx >= 0, secIdx, 0)
 
@@ -140,7 +140,7 @@ Namespace BTA_OSG
             End If
 
             PunchlistNotes = notes
-            TargetSection = If(cmbSection.SelectedItem IsNot Nothing, cmbSection.SelectedItem.ToString(), "Records Section")
+            TargetSection = If(cmbSection.SelectedItem IsNot Nothing, cmbSection.SelectedItem.ToString(), SectionNames.Records)
             Me.DialogResult = DialogResult.OK
             Me.Close()
         End Sub

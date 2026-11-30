@@ -27,13 +27,7 @@ Namespace BTA_OSG
         ''' Does not open the web browser.
         ''' </summary>
         Public Shared Async Function EnsureRunningAsync(Optional statusCallback As Action(Of String) = Nothing) As Task(Of Boolean)
-            Dim baseUrl = AppSettings.Instance.PortalSettings.BaseUrl
-            ' The desktop portal is a local service (the headless server binds 127.0.0.1): a
-            ' settings layer that still carries an external default must not make the badge
-            ' probe a stranger's server, so a non-loopback BaseUrl is replaced outright.
-            If String.IsNullOrWhiteSpace(baseUrl) OrElse Not IsLoopbackBaseUrl(baseUrl) Then
-                baseUrl = "http://localhost:8085"
-            End If
+            Dim baseUrl = NormalizedLoopbackBaseUrl()
 
             ' 1. Check if already responding
             Dim isRunning = Await CheckServerRespondingAsync(baseUrl).ConfigureAwait(False)
@@ -65,18 +59,13 @@ Namespace BTA_OSG
         ''' then opens the portal URL in the default web browser.
         ''' </summary>
         Public Shared Async Function EnsureRunningAndOpenAsync(Optional statusCallback As Action(Of String) = Nothing) As Task(Of Boolean)
-            Dim baseUrl = AppSettings.Instance.PortalSettings.BaseUrl
-            If String.IsNullOrWhiteSpace(baseUrl) Then
-                baseUrl = "http://localhost:8085"
-            End If
-
             statusCallback?.Invoke("OSGPortal: Checking server status...")
             Dim isRunning = Await EnsureRunningAsync(statusCallback).ConfigureAwait(False)
 
             ' Open in user's default browser
             Try
                 Process.Start(New ProcessStartInfo With {
-                    .FileName = baseUrl,
+                    .FileName = NormalizedLoopbackBaseUrl(),
                     .UseShellExecute = True
                 })
                 Return True
@@ -87,9 +76,154 @@ Namespace BTA_OSG
         End Function
 
         ''' <summary>
+        ''' The desktop portal is a local service (the headless server binds 127.0.0.1): a
+        ''' settings layer that still carries an external default must never make a probe
+        ''' or a browser launch reach a stranger's server, so a non-loopback BaseUrl is
+        ''' replaced outright. Both the probe and the Open-portal launch go through this.
+        ''' </summary>
+        Friend Shared Function NormalizedLoopbackBaseUrl() As String
+            Dim baseUrl = AppSettings.Instance.PortalSettings.BaseUrl
+            If String.IsNullOrWhiteSpace(baseUrl) OrElse Not IsLoopbackBaseUrl(baseUrl) Then
+                Return "http://localhost:8085"
+            End If
+            Return baseUrl
+        End Function
+
+        ''' <summary>
         ''' True only for loopback hosts: the local portal posture never points at a
         ''' remote machine, so anything else is a stale or foreign setting.
         ''' </summary>
+        Friend Shared Function ResolveLoopbackHostAndPort() As String
+            Try
+                Dim uri As New Uri(NormalizedLoopbackBaseUrl())
+                If uri.Port > 0 Then
+                    Return "127.0.0.1:" & uri.Port
+                End If
+            Catch
+            End Try
+            Return "127.0.0.1:8085"
+        End Function
+
+        Friend Shared Function BuildTunnelTargetUrl() As String
+            Return "http://" & ResolveLoopbackHostAndPort()
+        End Function
+
+        Friend Shared Sub ApplyServerEnvironment(env As IDictionary(Of String, String), settings As PortalSettings, Optional localSecrets As IDictionary(Of String, String) = Nothing)
+            Dim secrets = If(localSecrets, LoadLocalSecrets())
+            env("PORTAL_DB_HOST") = "127.0.0.1"
+            env("PORTAL_DB_PORT") = "3306"
+            env("PORTAL_DB_NAME") = "osg"
+            env("PORTAL_DB_USER") = "root"
+            env("PORTAL_DB_PASS") = ""
+            env("BRIDGE_SECRET_KEY") = ResolveSecretValue(If(settings IsNot Nothing, settings.BridgeKey, ""), "BRIDGE_SECRET_KEY", secrets, "")
+            ' Allow config.php to learn the active trycloudflare.com or localhost HTTP_HOST
+            ' instead of pinning PORTAL_BASE_URL to localhost in notification emails.
+            env("PORTAL_ALLOW_DYNAMIC_BASE_URL") = "1"
+            env.Remove("PORTAL_BASE_URL")
+            env("BREVO_API_KEY") = ResolveSecretValue(If(settings IsNot Nothing, settings.BrevoApiKey, ""), "BREVO_API_KEY", secrets, "")
+            env("BREVO_SENDER_EMAIL") = ResolveSecretValue(If(settings IsNot Nothing, settings.BrevoSenderEmail, ""), "BREVO_SENDER_EMAIL", secrets, "")
+            env("BREVO_SENDER_NAME") = ResolveSecretValue(If(settings IsNot Nothing, settings.BrevoSenderName, ""), "BREVO_SENDER_NAME", secrets, "BTA OSG Records Section")
+        End Sub
+
+        Private Shared Function ResolveSecretValue(settingValue As String, secretKey As String, secrets As IDictionary(Of String, String), fallback As String) As String
+            If Not String.IsNullOrWhiteSpace(settingValue) Then Return settingValue.Trim()
+            If secrets IsNot Nothing AndAlso secrets.ContainsKey(secretKey) AndAlso Not String.IsNullOrWhiteSpace(secrets(secretKey)) Then
+                Return secrets(secretKey).Trim()
+            End If
+            Return fallback
+        End Function
+
+        Friend Shared Function ResolvePortalSecretsPath() As String
+            For Each cand As String In RuntimePathCandidates("portal", "config", "secrets.local")
+                If File.Exists(cand) Then Return cand
+            Next
+            For Each cand As String In RuntimePathCandidates("portal", "config", "secrets.local")
+                Dim dir = Path.GetDirectoryName(cand)
+                If Not String.IsNullOrEmpty(dir) AndAlso Directory.Exists(dir) Then Return cand
+            Next
+            Return Nothing
+        End Function
+
+        Friend Shared Function LoadLocalSecrets(Optional secretsPath As String = Nothing) As Dictionary(Of String, String)
+            Dim result As New Dictionary(Of String, String)(StringComparer.Ordinal)
+            Dim pathToRead = If(Not String.IsNullOrWhiteSpace(secretsPath), secretsPath, ResolvePortalSecretsPath())
+            If String.IsNullOrWhiteSpace(pathToRead) OrElse Not File.Exists(pathToRead) Then Return result
+            Try
+                For Each rawLine In File.ReadAllLines(pathToRead)
+                    Dim trimmed = If(rawLine, "").Trim()
+                    If trimmed.Length = 0 OrElse trimmed.StartsWith("#"c) Then Continue For
+                    Dim eqIdx = trimmed.IndexOf("="c)
+                    If eqIdx <= 0 Then Continue For
+                    Dim key = trimmed.Substring(0, eqIdx).Trim()
+                    Dim val = trimmed.Substring(eqIdx + 1).Trim()
+                    If key.Length = 0 OrElse val.Length = 0 Then Continue For
+                    If val.StartsWith("REPLACE_WITH_", StringComparison.OrdinalIgnoreCase) OrElse
+                       val.StartsWith("xkeysib-REPLACE", StringComparison.OrdinalIgnoreCase) Then
+                        Continue For
+                    End If
+                    result(key) = val
+                Next
+            Catch
+            End Try
+            Return result
+        End Function
+
+        Friend Shared Function SyncSecretsToLocalFile(settings As PortalSettings, Optional secretsPath As String = Nothing) As Boolean
+            If settings Is Nothing Then Return False
+            Dim targetPath = If(Not String.IsNullOrWhiteSpace(secretsPath), secretsPath, ResolvePortalSecretsPath())
+            If String.IsNullOrWhiteSpace(targetPath) Then Return False
+            Try
+                Dim targetDir = Path.GetDirectoryName(targetPath)
+                If Not String.IsNullOrEmpty(targetDir) AndAlso Not Directory.Exists(targetDir) Then
+                    Directory.CreateDirectory(targetDir)
+                End If
+
+                Dim existing = LoadLocalSecrets(targetPath)
+                Dim desired As New Dictionary(Of String, String)(StringComparer.Ordinal) From {
+                    {"BRIDGE_SECRET_KEY", ResolveSecretValue(settings.BridgeKey, "BRIDGE_SECRET_KEY", existing, "")},
+                    {"BREVO_API_KEY", ResolveSecretValue(settings.BrevoApiKey, "BREVO_API_KEY", existing, "")},
+                    {"BREVO_SENDER_EMAIL", ResolveSecretValue(settings.BrevoSenderEmail, "BREVO_SENDER_EMAIL", existing, "")},
+                    {"BREVO_SENDER_NAME", ResolveSecretValue(settings.BrevoSenderName, "BREVO_SENDER_NAME", existing, "BTA OSG Records Section")}
+                }
+
+                Dim lines As New List(Of String)()
+                Dim writtenKeys As New HashSet(Of String)(StringComparer.Ordinal)
+                If File.Exists(targetPath) Then
+                    For Each rawLine In File.ReadAllLines(targetPath)
+                        Dim trimmed = If(rawLine, "").Trim()
+                        Dim replaced = False
+                        If trimmed.Length > 0 AndAlso Not trimmed.StartsWith("#"c) Then
+                            Dim eqIdx = trimmed.IndexOf("="c)
+                            If eqIdx > 0 Then
+                                Dim k = trimmed.Substring(0, eqIdx).Trim()
+                                If desired.ContainsKey(k) Then
+                                    If Not String.IsNullOrWhiteSpace(desired(k)) Then
+                                        lines.Add(k & "=" & desired(k))
+                                    End If
+                                    writtenKeys.Add(k)
+                                    replaced = True
+                                End If
+                            End If
+                        End If
+                        If Not replaced Then lines.Add(rawLine)
+                    Next
+                Else
+                    lines.Add("# Workstation secrets synchronized between desktop Station Setup and bundled portal.")
+                End If
+
+                For Each kv In desired
+                    If Not writtenKeys.Contains(kv.Key) AndAlso Not String.IsNullOrWhiteSpace(kv.Value) Then
+                        lines.Add(kv.Key & "=" & kv.Value)
+                    End If
+                Next
+
+                File.WriteAllLines(targetPath, lines, New System.Text.UTF8Encoding(False))
+                Return True
+            Catch
+                Return False
+            End Try
+        End Function
+
         Private Shared Function IsLoopbackBaseUrl(baseUrl As String) As Boolean
             Try
                 Dim host = New Uri(baseUrl).Host.ToLowerInvariant()
@@ -134,42 +268,17 @@ Namespace BTA_OSG
                     Return False
                 End If
 
-                ' Bind to loopback only: internet exposure goes through the cloudflared tunnel
-                ' (which connects from 127.0.0.1), and a 0.0.0.0 bind would put the portal on
-                ' every LAN interface of the workstation.
-                Dim host = "127.0.0.1:8085"
-                Try
-                    Dim uri As New Uri(AppSettings.Instance.PortalSettings.BaseUrl)
-                    If uri.Port > 0 Then
-                        host = "127.0.0.1:" & uri.Port
-                    End If
-                Catch
-                    host = "127.0.0.1:8085"
-                End Try
-
+                Dim targetHost = ResolveLoopbackHostAndPort()
                 Dim psi As New ProcessStartInfo With {
                     .FileName = phpExe,
-                    .Arguments = BuildPhpArguments(phpExe, host, publicDir),
+                    .Arguments = BuildPhpArguments(phpExe, targetHost, publicDir),
                     .CreateNoWindow = True,
                     .UseShellExecute = False,
                     .WindowStyle = ProcessWindowStyle.Hidden,
                     .WorkingDirectory = publicDir
                 }
 
-                ' Set environment variables for database and bridge credentials
-                psi.Environment("PORTAL_DB_HOST") = "127.0.0.1"
-                psi.Environment("PORTAL_DB_PORT") = "3306"
-                psi.Environment("PORTAL_DB_NAME") = "osg"
-                psi.Environment("PORTAL_DB_USER") = "root"
-                psi.Environment("PORTAL_DB_PASS") = ""
-                psi.Environment("BRIDGE_SECRET_KEY") = AppSettings.Instance.PortalSettings.BridgeKey
-                psi.Environment("PORTAL_BASE_URL") = AppSettings.Instance.PortalSettings.BaseUrl
-                ' Mail credentials come from the encrypted settings file (Portal.BrevoApiKey
-                ' and friends). No live key ships in source; an empty key simply means the
-                ' portal cannot send mail until the operator configures one.
-                psi.Environment("BREVO_API_KEY") = AppSettings.Instance.PortalSettings.BrevoApiKey
-                psi.Environment("BREVO_SENDER_EMAIL") = AppSettings.Instance.PortalSettings.BrevoSenderEmail
-                psi.Environment("BREVO_SENDER_NAME") = AppSettings.Instance.PortalSettings.BrevoSenderName
+                ApplyServerEnvironment(psi.Environment, AppSettings.Instance.PortalSettings)
 
                 Try
                     _phpProcess = Process.Start(psi)
@@ -191,11 +300,18 @@ Namespace BTA_OSG
         ''' point the built-in server at it when present so compiled defaults never leak
         ''' version banners or error output.
         ''' </summary>
-        Private Shared Function BuildPhpArguments(phpExe As String, host As String, publicDir As String) As String
+        Friend Shared Function BuildPhpArguments(phpExe As String, host As String, publicDir As String) As String
             Dim args = ""
-            Dim iniPath = Path.Combine(Path.GetDirectoryName(phpExe), "php.ini")
-            If File.Exists(iniPath) Then
-                args &= $"-c ""{iniPath}"" "
+            Dim phpDir = Path.GetDirectoryName(phpExe)
+            If Not String.IsNullOrEmpty(phpDir) Then
+                Dim iniPath = Path.Combine(phpDir, "php.ini")
+                If File.Exists(iniPath) Then
+                    args &= $"-c ""{iniPath}"" "
+                End If
+                Dim cacertPath = Path.Combine(phpDir, "cacert.pem")
+                If File.Exists(cacertPath) Then
+                    args &= $"-d curl.cainfo=""{cacertPath}"" -d openssl.cafile=""{cacertPath}"" "
+                End If
             End If
             args &= $"-S {host} -t ""{publicDir}"""
             Return args
@@ -232,18 +348,7 @@ Namespace BTA_OSG
                     End Try
                 End If
 
-                If _cloudflaredProcess IsNot Nothing Then
-                    Try
-                        If Not _cloudflaredProcess.HasExited Then
-                            _cloudflaredProcess.Kill(True)
-                        End If
-                    Catch
-                    Finally
-                        _cloudflaredProcess.Dispose()
-                        _cloudflaredProcess = Nothing
-                        _activeTunnelUrl = Nothing
-                    End Try
-                End If
+                StopCloudflaredProcessLocked()
             End SyncLock
         End Sub
 
@@ -272,19 +377,52 @@ Namespace BTA_OSG
         ''' </summary>
         Public Shared Sub StopTunnel()
             SyncLock _syncLock
-                If _cloudflaredProcess IsNot Nothing Then
-                    Try
-                        If Not _cloudflaredProcess.HasExited Then
-                            _cloudflaredProcess.Kill(True)
-                        End If
-                    Catch
-                    Finally
-                        _cloudflaredProcess.Dispose()
-                        _cloudflaredProcess = Nothing
-                        _activeTunnelUrl = Nothing
-                    End Try
-                End If
+                StopCloudflaredProcessLocked()
             End SyncLock
+        End Sub
+
+        Private Shared Sub StopCloudflaredProcessLocked()
+            If _cloudflaredProcess IsNot Nothing Then
+                Try
+                    If Not _cloudflaredProcess.HasExited Then
+                        _cloudflaredProcess.Kill(True)
+                    End If
+                Catch
+                Finally
+                    _cloudflaredProcess.Dispose()
+                    _cloudflaredProcess = Nothing
+                    _activeTunnelUrl = Nothing
+                End Try
+            End If
+            ClearTunnelUrlJs()
+        End Sub
+
+        Private Shared Function ResolveTunnelUrlJsPath() As String
+            For Each cand As String In RuntimePathCandidates("portal", "runtime", "tunnel-url.js")
+                Dim dir = Path.GetDirectoryName(cand)
+                If Not String.IsNullOrEmpty(dir) AndAlso Directory.Exists(dir) Then Return cand
+            Next
+            Return Nothing
+        End Function
+
+        Private Shared Sub WriteTunnelUrlJs(url As String)
+            If String.IsNullOrWhiteSpace(url) Then Return
+            Dim pathToWrite = ResolveTunnelUrlJsPath()
+            If String.IsNullOrEmpty(pathToWrite) Then Return
+            Try
+                Dim safe = url.Replace("\", "\\").Replace("""", "\""")
+                File.WriteAllText(pathToWrite, $"window.__OSG_TUNNEL_URL__ = ""{safe}"";" & Environment.NewLine, New System.Text.UTF8Encoding(False))
+            Catch
+            End Try
+        End Sub
+
+        Private Shared Sub ClearTunnelUrlJs()
+            Dim pathToClear = ResolveTunnelUrlJsPath()
+            If String.IsNullOrEmpty(pathToClear) OrElse Not File.Exists(pathToClear) Then Return
+            Try
+                File.Delete(pathToClear)
+            Catch
+            End Try
         End Sub
 
         Private Shared Sub OnProcessExit(sender As Object, e As EventArgs)
@@ -473,7 +611,7 @@ Namespace BTA_OSG
 
                 SyncLock _syncLock
                     If _cloudflaredProcess Is Nothing OrElse _cloudflaredProcess.HasExited Then
-                        Dim uriStr = "http://127.0.0.1:8085"
+                        Dim uriStr = BuildTunnelTargetUrl()
                         Dim psi As New ProcessStartInfo With {
                             .FileName = exePath,
                             .Arguments = $"tunnel --metrics localhost:20241 --url {uriStr}",
@@ -505,6 +643,7 @@ Namespace BTA_OSG
                 Await PollTunnelUrlFromMetrics().ConfigureAwait(False)
 
                 If Not String.IsNullOrEmpty(_activeTunnelUrl) Then
+                    WriteTunnelUrlJs(_activeTunnelUrl)
                     statusCallback?.Invoke($"Cloudflare Live: {_activeTunnelUrl}")
                     Return _activeTunnelUrl
                 Else

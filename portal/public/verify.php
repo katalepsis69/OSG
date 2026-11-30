@@ -248,7 +248,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!isset($_POST['action']) || $_POST
                     ? rtrim(PORTAL_BASE_URL, '/') . '/track.php?cn=' . urlencode($controlNumber)
                     : 'https://portal.bta-osg.gov.ph/track.php?cn=' . urlencode($controlNumber);
 
-                $confSubject = 'Official Receipt: ' . $controlNumber . ' - BTA OSG Document Submission';
+                $confSubject = 'Official Receipt: ' . $controlNumber . ' - BTA OSG Document Registration';
                 $confHtml = '
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
                     <div style="background-color: #0f2a4a; padding: 24px; color: #ffffff; text-align: center;">
@@ -256,9 +256,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!isset($_POST['action']) || $_POST
                         <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Secretary-General</p>
                     </div>
                     <div style="padding: 24px; border: 1px solid #cbd5e1; background-color: #ffffff;">
-                        <h3 style="color: #0f2a4a; margin-top: 0;">Official Submission Receipt</h3>
+                        <h3 style="color: #0f2a4a; margin-top: 0;">Official Registration Receipt</h3>
                         <p>Dear <strong>' . htmlspecialchars($submission['full_name'], ENT_QUOTES, 'UTF-8') . '</strong>,</p>
-                        <p>Your document submission has been verified and registered into the BTA OSG Intake Registry. Your official external control number is:</p>
+                        <p>Your document registration has been verified and recorded in the BTA OSG Intake Registry. Your official external control number is:</p>
                         <div style="margin: 20px 0; text-align: center;">
                             <span style="display: inline-block; font-family: monospace; font-size: 1.5rem; font-weight: bold; background-color: #f1f5f9; padding: 12px 20px; border: 2px solid #0f2a4a; border-radius: 6px; color: #0f2a4a;">
                                 ' . htmlspecialchars($controlNumber, ENT_QUOTES, 'UTF-8') . '
@@ -391,7 +391,7 @@ function format_pst_time(string $utcTimeStr): string {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify Submission - OSGPortal Public Intake</title>
+    <title>Verify Submission - OSG Portal Public Intake</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <link rel="stylesheet" href="css/portal.css?v=<?= filemtime(__DIR__ . '/css/portal.css') ?>">
 </head>
@@ -403,7 +403,7 @@ function format_pst_time(string $utcTimeStr): string {
             <div class="portal-brand">
                 <span class="portal-brand-sub">Republic of the Philippines &bull; Bangsamoro Autonomous Region in Muslim Mindanao</span>
                 <span class="portal-brand-title">Bangsamoro Transition Authority</span>
-                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSGPortal Public Intake</span>
+                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSG Portal Public Intake</span>
             </div>
             <nav class="portal-nav" aria-label="Public Portal Navigation">
                 <a href="index.php" class="portal-nav-link <?= ($activePage === 'index') ? 'active' : '' ?>"<?= ($activePage === 'index') ? ' aria-current="page"' : '' ?>>Submit Document</a>
@@ -458,8 +458,8 @@ function format_pst_time(string $utcTimeStr): string {
                     <?php endif; ?>
                 </div>
 
-                <div style="text-align: center; margin: 1.5rem 0;">
-                    <div style="font-size: 0.875rem; color: var(--color-text-muted); font-weight: 600;">OFFICIAL CONTROL NUMBER</div>
+                <div class="portal-receipt-cn-block">
+                    <div class="portal-receipt-cn-label">Official Control Number</div>
                     <div class="portal-control-number-badge">
                         <?= htmlspecialchars((string)$verifiedDocument['control_number'], ENT_QUOTES, 'UTF-8') ?>
                     </div>
@@ -554,7 +554,9 @@ function format_pst_time(string $utcTimeStr): string {
 
                 <div class="portal-alert portal-alert-info" role="status">
                     <span class="portal-alert-title">Email Delivery Notice:</span>
-                    Your 6-digit code has been dispatched via Brevo to <strong><?= htmlspecialchars((string)$submission['email'], ENT_QUOTES, 'UTF-8') ?></strong>. If it is not in your Inbox within a minute, <strong>please check your Spam or Junk folder</strong> (email providers such as Gmail and Yahoo frequently route automated relay messages to Spam).
+                    <div>
+                        Your 6-digit code has been sent to <strong><?= htmlspecialchars((string)$submission['email'], ENT_QUOTES, 'UTF-8') ?></strong>. If it is not in your Inbox within a minute, <strong>please check your Spam or Junk folder</strong> (some email providers route automated messages to Spam).
+                    </div>
                 </div>
 
                 <?php if (!empty($devOtp)): ?>
@@ -562,7 +564,7 @@ function format_pst_time(string $utcTimeStr): string {
                         <span class="portal-alert-title">Local Development Helper:</span>
                         Current verification code: <strong style="font-size: 1.15rem; letter-spacing: 0.15em; color: var(--color-primary);"><?= htmlspecialchars((string)$devOtp, ENT_QUOTES, 'UTF-8') ?></strong>
                         <div style="font-family: var(--font-sans); font-size: 0.8125rem; color: var(--color-text-muted); margin-top: 0.25rem;">
-                            Visible in local development environment. Email is also dispatched via Brevo.
+                            Visible in local development environment. Verification email is also sent.
                         </div>
                     </div>
                 <?php endif; ?>
@@ -642,7 +644,11 @@ function format_pst_time(string $utcTimeStr): string {
                     </li>
                     <li>
                         <span class="portal-side-mark portal-side-mark-success">&#10003;</span>
+                        <?php if ($receiptMailOk === false): ?>
+                        <span>Official confirmation receipt displayed on this page</span>
+                        <?php else: ?>
                         <span>Official confirmation receipt dispatched to email</span>
+                        <?php endif; ?>
                     </li>
                     <li>
                         <span class="portal-side-mark portal-side-mark-success">&#10003;</span>
@@ -657,7 +663,7 @@ function format_pst_time(string $utcTimeStr): string {
 
             <div class="portal-sidebar-card">
                 <div class="portal-sidebar-title">
-                    <span>Office of the Secretary-General</span>
+                    <span>Records Section &amp; Assistance</span>
                 </div>
                 <div class="portal-info-item">
                     <span class="portal-info-label">Office:</span>
@@ -669,25 +675,9 @@ function format_pst_time(string $utcTimeStr): string {
                     Monday to Friday: 8:00 AM to 5:00 PM PST<br>
                     (Excluding official holidays)
                 </div>
-            </div>
-
-            <div class="portal-sidebar-card">
-                <div class="portal-sidebar-title">
-                    <span>Assistance Desk</span>
-                </div>
                 <p class="portal-sidebar-text">
-                    For inquiries regarding tracking, routing verification, or document status:
+                    For inquiries regarding tracking, routing verification, or document status, visit the OSG Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
                 </p>
-                <!-- PLACEHOLDER CONTACT POINTS: not yet confirmed by the office. Do not
-                     publish to production until real channels replace them. -->
-                <div class="portal-info-item">
-                    <span class="portal-info-label">Email:</span>
-                    osg.records@bta.gov.ph <small>(to be confirmed)</small>
-                </div>
-                <div class="portal-info-item">
-                    <span class="portal-info-label">Trunkline:</span>
-                    (064) 552-1234 loc. 104 <small>(to be confirmed)</small>
-                </div>
             </div>
         <?php else: ?>
             <!-- OTP Entry View Sidebar -->
@@ -712,7 +702,7 @@ function format_pst_time(string $utcTimeStr): string {
 
             <div class="portal-sidebar-card">
                 <div class="portal-sidebar-title">
-                    <span>Office of the Secretary-General</span>
+                    <span>Records Section &amp; Assistance</span>
                 </div>
                 <div class="portal-info-item">
                     <span class="portal-info-label">Office:</span>
@@ -724,49 +714,9 @@ function format_pst_time(string $utcTimeStr): string {
                     Monday to Friday: 8:00 AM to 5:00 PM PST<br>
                     (Excluding official holidays)
                 </div>
-            </div>
-
-            <div class="portal-sidebar-card">
-                <div class="portal-sidebar-title">
-                    <span>Next Steps</span>
-                </div>
                 <p class="portal-sidebar-text">
-                    Upon entering your valid 6-digit code:
+                    For assistance with verification codes or tracking, visit the OSG Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
                 </p>
-                <ul class="portal-sidebar-list">
-                    <li>
-                        <span class="portal-side-mark portal-side-mark-success">1.</span>
-                        <span>Your unique External Control Number is generated.</span>
-                    </li>
-                    <li>
-                        <span class="portal-side-mark portal-side-mark-success">2.</span>
-                        <span>An official digital receipt is displayed and emailed to you.</span>
-                    </li>
-                    <li>
-                        <span class="portal-side-mark portal-side-mark-success">3.</span>
-                        <span>Track your document status online at any time.</span>
-                    </li>
-                    <li>
-                        <span class="portal-side-mark portal-side-mark-success">4.</span>
-                        <span>Receive your officially approved document and electronic endorsement digitally.</span>
-                    </li>
-                </ul>
-            </div>
-
-            <div class="portal-sidebar-card">
-                <div class="portal-sidebar-title">
-                    <span>Assistance Desk</span>
-                </div>
-                <!-- PLACEHOLDER CONTACT POINTS: not yet confirmed by the office. Do not
-                     publish to production until real channels replace them. -->
-                <div class="portal-info-item">
-                    <span class="portal-info-label">Email:</span>
-                    osg.records@bta.gov.ph <small>(to be confirmed)</small>
-                </div>
-                <div class="portal-info-item">
-                    <span class="portal-info-label">Trunkline:</span>
-                    (064) 552-1234 loc. 104 <small>(to be confirmed)</small>
-                </div>
             </div>
         <?php endif; ?>
     </aside>

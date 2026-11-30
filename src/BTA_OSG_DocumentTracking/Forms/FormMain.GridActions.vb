@@ -25,6 +25,55 @@ Namespace BTA_OSG
             End If
         End Sub
 
+        Private Sub AttachDocumentGridContextMenu(dgv As DataGridView)
+            Dim menu As New ContextMenuStrip()
+            Dim mnuDetails As New ToolStripMenuItem("Open Full Details (Enter)")
+            Dim mnuQuickView As New ToolStripMenuItem("Quick View (Shift+Enter)")
+            Dim mnuRoute As New ToolStripMenuItem("Route Selection...")
+            Dim mnuPrint As New ToolStripMenuItem("Print Routing Slip")
+            Dim mnuCopy As New ToolStripMenuItem("Copy Selected Row(s) (Ctrl+C)")
+
+            AddHandler mnuDetails.Click, Sub() OpenSelectedDocumentDetail(dgv)
+            AddHandler mnuQuickView.Click, Sub() OpenSelectedDocumentQuickView(dgv)
+            AddHandler mnuRoute.Click, Sub() RouteSelectedDocuments(dgv)
+            AddHandler mnuPrint.Click, Sub() PrintSelectedDocumentRoutingSlip(dgv)
+            AddHandler mnuCopy.Click, Sub()
+                                          If dgv.GetClipboardContent() IsNot Nothing Then
+                                              Clipboard.SetDataObject(dgv.GetClipboardContent())
+                                              ReportStatus("Copied selected document row(s) to clipboard.")
+                                          End If
+                                      End Sub
+
+            menu.Items.AddRange(New ToolStripItem() {mnuDetails, mnuQuickView, New ToolStripSeparator(), mnuRoute, mnuPrint, New ToolStripSeparator(), mnuCopy})
+            AddHandler menu.Opening, Sub(s, e)
+                                         Dim hasRow = (dgv.CurrentRow IsNot Nothing)
+                                         mnuDetails.Enabled = hasRow
+                                         mnuQuickView.Enabled = hasRow
+                                         mnuRoute.Enabled = (dgv.SelectedRows.Count > 0 OrElse hasRow)
+                                         mnuPrint.Enabled = hasRow
+                                         mnuCopy.Enabled = hasRow
+                                     End Sub
+            AddHandler dgv.MouseUp, Sub(s, e)
+                                        If e.Button <> MouseButtons.Right Then Return
+                                        Dim hit = dgv.HitTest(e.X, e.Y)
+                                        If hit.RowIndex >= 0 AndAlso hit.RowIndex < dgv.Rows.Count Then
+                                            Dim clickedRow = dgv.Rows(hit.RowIndex)
+                                            If Not clickedRow.Selected Then
+                                                dgv.ClearSelection()
+                                                clickedRow.Selected = True
+                                            End If
+                                            Dim firstCell = clickedRow.Cells.Cast(Of DataGridViewCell)().FirstOrDefault(Function(c) c.Visible)
+                                            If firstCell IsNot Nothing AndAlso Not Object.ReferenceEquals(dgv.CurrentCell, firstCell) Then
+                                                dgv.CurrentCell = firstCell
+                                            End If
+                                        End If
+                                        If Not menu.Visible Then
+                                            menu.Show(dgv, e.Location)
+                                        End If
+                                    End Sub
+            dgv.ContextMenuStrip = menu
+        End Sub
+
         Private Sub OpenSelectedDocumentQuickView(dgv As DataGridView)
             If dgv Is Nothing OrElse dgv.CurrentRow Is Nothing OrElse dgv.CurrentRow.Cells("DocumentID").Value Is Nothing OrElse IsDBNull(dgv.CurrentRow.Cells("DocumentID").Value) Then
                 ReportStatus("Please select a document row from the grid first.")
@@ -82,8 +131,18 @@ Namespace BTA_OSG
             End If
 
             Dim staffUserId As Integer = CurrentStaffUserId()
+            Dim singleHoldingOffice As String = ""
+            Dim bulkList As List(Of Integer) = Nothing
+            If docIds.Count = 1 Then
+                Dim singleDoc = EmbeddedDB.GetDocumentByID(docIds(0))
+                If singleDoc IsNot Nothing Then
+                    singleHoldingOffice = If(Not String.IsNullOrWhiteSpace(singleDoc.AssignedSection), singleDoc.AssignedSection, singleDoc.DestinationOffice)
+                End If
+            Else
+                bulkList = docIds
+            End If
 
-            Using dlg As New FormRouteDocument(docIds(0), "", CurrentUser("FullName").ToString(), staffUserId, OfficeHistoryForRouting(), LastRoutedOfficeFor(docIds(0)), docIds)
+            Using dlg As New FormRouteDocument(docIds(0), singleHoldingOffice, CurrentUser("FullName").ToString(), staffUserId, OfficeHistoryForRouting(), LastRoutedOfficeFor(docIds(0)), bulkList)
                 If dlg.ShowDialog(Me) = DialogResult.OK Then
                     RefreshActiveTabGrid()
                 End If

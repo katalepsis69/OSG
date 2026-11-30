@@ -59,8 +59,26 @@ Namespace BTA_OSG
                 lblUserBadge.Text = "[ RFID Logged Out: Access Restricted ]"
                 lblUserBadge.ForeColor = CivicCalmTheme.ColorDanger
                 lblStatusMessage.Text = "Session ended: your badge is no longer active in the user registry."
+                UpdateAuthChrome()
             End If
         End Sub
+        Private ReadOnly _mainWedgeBuffer As New Text.StringBuilder()
+
+        Private Sub OnMainKeyPress(sender As Object, e As KeyPressEventArgs)
+            ' When logged out, any keystrokes from the RFID wedge reader submit authentication directly
+            If CurrentUser IsNot Nothing Then Return
+
+            If e.KeyChar = ChrW(13) OrElse e.KeyChar = ChrW(10) Then
+                Dim tapped = _mainWedgeBuffer.ToString().Trim()
+                _mainWedgeBuffer.Clear()
+                If tapped.Length > 0 Then
+                    AuthenticateUser(tapped)
+                End If
+            ElseIf Not Char.IsControl(e.KeyChar) Then
+                _mainWedgeBuffer.Append(e.KeyChar)
+            End If
+        End Sub
+
         Private Sub ShowRFIDLoginDialog()
             Using dlg As New FormLogin()
                 If dlg.ShowDialog(Me) = DialogResult.OK AndAlso Not String.IsNullOrEmpty(dlg.ScannedUID) Then
@@ -73,11 +91,12 @@ Namespace BTA_OSG
             If String.IsNullOrEmpty(uid) Then
                 If CurrentUser IsNot Nothing Then
                     Dim who As String = ""
+                    Dim whoId As Integer = CurrentStaffUserId()
                     Try
                         who = CurrentUser("FullName").ToString()
                     Catch
                     End Try
-                    EmbeddedDB.LogAudit(who, "User logged out.", actionType:="LOGOUT")
+                    EmbeddedDB.LogAudit(who, "User logged out.", userId:=whoId, actionType:="LOGOUT")
                 End If
                 CurrentUser = Nothing
                 lblUserBadge.Text = "[ RFID Logged Out: Access Restricted ]"
@@ -101,6 +120,7 @@ Namespace BTA_OSG
                 ' keep that exact early-exit.
                 If Not continueSession Then Return
             End If
+            UpdateAuthChrome()
             PopulateStaffDropdowns()
             RefreshActiveTabGrid()
         End Sub
@@ -111,8 +131,18 @@ Namespace BTA_OSG
         ''' story (badge text, audit, SQL failed-tap reset, dashboard desk pinning).
         ''' Returns False when the tap was refused and the session must not continue.</summary>
         Private Function HandleRecognizedUser(user As DataRow, maskedUid As String, simulated As Boolean) As Boolean
+            Dim resolvedUserId As Integer = 0
+            If user.Table.Columns.Contains("UserID") AndAlso Not IsDBNull(user("UserID")) Then
+                resolvedUserId = Convert.ToInt32(user("UserID"))
+            End If
             If user.Table.Columns.Contains("IsLocked") AndAlso Not IsDBNull(user("IsLocked")) AndAlso Convert.ToBoolean(user("IsLocked")) Then
-                EmbeddedDB.LogAudit(user("FullName").ToString(), "RFID Badge Tap Blocked: account is locked [Card: " & maskedUid & "]", actionType:="LOGIN_LOCKED")
+                If AppStartup.UserRepo IsNot Nothing AndAlso Program.IsDatabaseConnected AndAlso resolvedUserId > 0 Then
+                    Try
+                        AppStartup.UserRepo.RecordFailedAttempt(maskedUid, resolvedUserId, "Account locked", AppSettings.Instance.RfidSettings.LockoutThreshold)
+                    Catch
+                    End Try
+                End If
+                EmbeddedDB.LogAudit(user("FullName").ToString(), "RFID Badge Tap Blocked: account is locked [Card: " & maskedUid & "]", userId:=resolvedUserId, actionType:="LOGIN_LOCKED")
                 ReportRefusal("Access Denied: this account is locked after repeated failed badge reads. Ask a System Administrator to unlock it.")
                 lblStatusMessage.ForeColor = CivicCalmTheme.ColorDanger
                 Return False
@@ -145,7 +175,7 @@ Namespace BTA_OSG
                 If isGlobal Then
                     cmbDashSection.Enabled = True
                 Else
-                    If effectiveDesk.EndsWith("Section", StringComparison.OrdinalIgnoreCase) OrElse effectiveDesk.Equals("Secretariat", StringComparison.OrdinalIgnoreCase) Then
+                    If effectiveDesk.EndsWith("Section", StringComparison.OrdinalIgnoreCase) OrElse effectiveDesk.Equals(SectionNames.Secretariat, StringComparison.OrdinalIgnoreCase) Then
                         Dim idx = cmbDashSection.Items.IndexOf(effectiveDesk)
                         If idx >= 0 Then
                             cmbDashSection.SelectedIndex = idx
@@ -179,6 +209,13 @@ Namespace BTA_OSG
                 End Try
             End If
             If Not staleMirrorResolved Then
+                If AppStartup.UserRepo IsNot Nothing AndAlso Program.IsDatabaseConnected Then
+                    Try
+                        Dim ownerId = AppStartup.UserRepo.GetCardOwnerUserId(uid.Trim().ToUpperInvariant())
+                        AppStartup.UserRepo.RecordFailedAttempt(maskedUid, ownerId, If(ownerId.HasValue, "Revoked or inactive card tap", "Unrecognized card tap"), AppSettings.Instance.RfidSettings.LockoutThreshold)
+                    Catch
+                    End Try
+                End If
                 If EmbeddedDB.IsTerminalLockedOut() Then
                     lblStatusMessage.Text = "Security Lockout: Terminal locked for 5 minutes due to 5 consecutive failed card reads."
                     MessageBox.Show("Terminal has been temporarily locked out due to 5 consecutive failed RFID smart card badge reads. Please notify the System Administrator or wait 5 minutes.", "Security Lockout", MessageBoxButtons.OK, MessageBoxIcon.Error)

@@ -18,6 +18,8 @@ Namespace BTA_OSG
             Public Property HeaderText As String = ""
             Public Property ReleaseDate As DateTime = DateTime.MinValue
             Public Property Bullets As New List(Of String)()
+            ' When set, the entry carries the real release markdown and Bullets stay Nothing.
+            Public Property MarkdownBody As String = ""
         End Class
 
         Private lblStatusBadge As Label
@@ -149,21 +151,13 @@ Namespace BTA_OSG
             headerLayout.BringToFront()
 
             If _hasUpdate Then
-                lblStatusBadge.Text = $"Update Available ({AppUpdateService.FormatTagLabel(_latestVersion)})"
-                lblStatusBadge.BackColor = CivicCalmTheme.ColorStatusReceivedBg
-                lblStatusBadge.ForeColor = CivicCalmTheme.ColorStatusReceivedFg
+                ApplyStatusBadgeStyle(lblStatusBadge, $"Update Available ({AppUpdateService.FormatTagLabel(_latestVersion)})", CivicCalmTheme.ColorBadgeReceivedBg)
             ElseIf _alreadyChecked AndAlso Not _checkSucceeded Then
-                lblStatusBadge.Text = "Update Check Unavailable"
-                lblStatusBadge.BackColor = CivicCalmTheme.ColorStatusReceivedBg
-                lblStatusBadge.ForeColor = CivicCalmTheme.ColorWarning
+                ApplyStatusBadgeStyle(lblStatusBadge, "Update Check Unavailable", CivicCalmTheme.ColorBadgeReceivedBg)
             ElseIf Not String.IsNullOrEmpty(_latestVersion) OrElse _alreadyChecked Then
-                lblStatusBadge.Text = $"System Up to Date ({verStr})"
-                lblStatusBadge.BackColor = CivicCalmTheme.ColorPrimarySoft
-                lblStatusBadge.ForeColor = CivicCalmTheme.ColorPrimary
+                ApplyStatusBadgeStyle(lblStatusBadge, $"System Up to Date ({verStr})", CivicCalmTheme.ColorBadgeApprovedBg)
             Else
-                lblStatusBadge.Text = "Checking updates..."
-                lblStatusBadge.BackColor = CivicCalmTheme.ColorWell
-                lblStatusBadge.ForeColor = CivicCalmTheme.ColorInkMuted
+                ApplyStatusBadgeStyle(lblStatusBadge, "Checking updates...", CivicCalmTheme.ColorBadgePendingBg)
             End If
 
             ' Padding lives on flpFooter so pnlBorderTop spans edge-to-edge above the buttons.
@@ -257,25 +251,27 @@ Namespace BTA_OSG
                     _hasUpdate = info.HasUpdate
 
                     If _hasUpdate Then
-                        lblStatusBadge.Text = $"Update Available ({AppUpdateService.FormatTagLabel(_latestVersion)})"
-                        lblStatusBadge.BackColor = CivicCalmTheme.ColorStatusReceivedBg
-                        lblStatusBadge.ForeColor = CivicCalmTheme.ColorStatusReceivedFg
+                        ApplyStatusBadgeStyle(lblStatusBadge, $"Update Available ({AppUpdateService.FormatTagLabel(_latestVersion)})", CivicCalmTheme.ColorBadgeReceivedBg)
                         ShowUpdateNowButton()
                     Else
-                        lblStatusBadge.Text = $"System Up to Date ({verStr})"
-                        lblStatusBadge.BackColor = CivicCalmTheme.ColorPrimarySoft
-                        lblStatusBadge.ForeColor = CivicCalmTheme.ColorPrimary
+                        ApplyStatusBadgeStyle(lblStatusBadge, $"System Up to Date ({verStr})", CivicCalmTheme.ColorBadgeApprovedBg)
                     End If
                 Else
-                    lblStatusBadge.Text = $"System Ready ({verStr})"
-                    lblStatusBadge.BackColor = CivicCalmTheme.ColorPrimarySoft
-                    lblStatusBadge.ForeColor = CivicCalmTheme.ColorPrimary
+                    ' A failed check is not a healthy system: mirror the constructor's
+                    ' honest "Update Check Unavailable" state instead of the green pair.
+                    ApplyStatusBadgeStyle(lblStatusBadge, "Update Check Unavailable", CivicCalmTheme.ColorBadgeReceivedBg)
                 End If
             End If
 
             Dim pastReleases = Await AppUpdateService.GetRecentReleasesAsync()
             If Me.IsDisposed Then Return
             PopulateChangelog(_remoteNotes, pastReleases)
+        End Sub
+
+        Private Shared Sub ApplyStatusBadgeStyle(badge As Label, text As String, backColor As Color)
+            badge.Text = text
+            badge.BackColor = backColor
+            badge.ForeColor = CivicCalmTheme.ColorBadgeText
         End Sub
 
         Private Sub ShowUpdateNowButton()
@@ -333,9 +329,132 @@ Namespace BTA_OSG
             End If
         End Sub
 
-        ' Offline fallback changelog and pre-2.1 history.
+        Private Shared Function Lines(ParamArray parts As String()) As String
+            Return String.Join(Environment.NewLine, parts)
+        End Function
+
+        ' Offline fallback changelog and pre-2.1 history. Curated by hand: the fallback
+        ' must carry the running version's notes, so every release adds its entry here.
+        ' The publish flow never patches this source.
         Private Shared Function GetLocalHistory() As List(Of LocalHistoryEntry)
             Dim history As New List(Of LocalHistoryEntry)()
+
+            history.Add(New LocalHistoryEntry With {
+                .VersionText = "3.2",
+                .ReleaseDate = New DateTime(2026, 11, 9),
+                .MarkdownBody = Lines(
+                    "### What's New in v3.2",
+                    "",
+                    "#### Keyboard",
+                    "- Alt+C closes the What's New window again. Download stop button renamed Stop Download, shortcut Alt+S (old Cancel button fought Close for the same shortcut).",
+                    "- Enter and Escape close the What's New window.",
+                    "- Tunnel dialog: Enter and Escape never stop a live tunnel. Stopping takes a real click on Stop Tunnel.",
+                    "",
+                    "#### Improvements",
+                    "- Starting the Cloudflare Tunnel opens a dialog with a QR code. Scan it with a phone camera instead of typing the address. Link is copied to the clipboard automatically, and the dialog has an Open in Browser button.",
+                    "- The tunnel starter script opens a local page with the same QR code and a copy button.",
+                    "- What's New groups releases by month. Current month open, older months collapsed, click a month heading to open it. Every release keeps its real date.",
+                    "- Portal pages: keyboard focus visible on every control, submission form split into labeled sections with per-category help, Public Sans font, header decision settled with the seal on the left.",
+                    "",
+                    "#### Fixes",
+                    "- Closing the What's New window during an update download now stops the download. The old version kept the download running invisibly and quit the whole app when it finished. The app only quits when you click Update and Restart Now.",
+                    "- A failed update download shows the reason in the progress line. The old version raised an error box Windows could not place.",
+                    "- Portal contact details carry the ""(to be confirmed)"" note on every page, including the receipt (the receipt page was the one spot missing it).",
+                    "- Phone view: the small government line in the header bumped to 12px, was 10px."
+                )
+            })
+
+            history.Add(New LocalHistoryEntry With {
+                .VersionText = "3.1",
+                .ReleaseDate = New DateTime(2026, 11, 7),
+                .MarkdownBody = Lines(
+                    "### What's New in v3.1",
+                    "",
+                    "#### Keyboard",
+                    "- Enter opens the selected document on the Dashboard, Document Registry, and Search lists. Shift+Enter opens a compact Quick View card showing the code, status, current desk, deadline, and last action, with a Full Details button for the complete window.",
+                    "- Ctrl+1 through Ctrl+8 jump straight to the eight sidebar screens.",
+                    "- Ctrl+C copies selected rows together with their column headers, ready to paste into Excel.",
+                    "- Alt+C no longer blocks the Cloudflare Tunnel shortcut on Portal Intake.",
+                    "",
+                    "#### Documents and routing",
+                    "- When a document is routed to your desk, the Document Registry button shows the pending count and the seat plays a short chime. Opening the list clears the badge. Documents you registered or imported yourself never chime back at you.",
+                    "- Target deadlines are colored in every document list: red when overdue, amber within 24 hours, plain once the document is filed or completed.",
+                    "- Route Selection: select several documents, enter the destination once, and each one routes from its own current desk. The summary names any document that could not move and why.",
+                    "- The Route dialog opens with the document's current desk in From Office (it previously recorded the destination office, which wrote wrong custody logs) and suggests every office already on file in To Office, prefilled with the last hop.",
+                    "- Registration keeps the origin, destination, cabinet, shelf, and box fields after each submission. A Clear Form button resets everything. Assigned Staff defaults to the signed-in officer.",
+                    "- The document window gains an Acknowledge Directive button for the assigned officer. The confirmation is recorded in the audit trail.",
+                    "",
+                    "#### Filters and search",
+                    "- The Dashboard gains a Status filter and an Assigned to Me checkbox. Both are remembered between sessions; a filter that no longer exists falls back to All.",
+                    "- Search now matches shelf number, box code, and the external control number.",
+                    "- The portal queue can import several submissions in one pass, with one confirmation and an outcome count at the end.",
+                    "",
+                    "#### Fixes",
+                    "- Fixed a crash when opening Quick View for a document another workstation had just removed.",
+                    "- A portal submission imported while offline now carries the requester's gender to the server on reconnect instead of dropping it.",
+                    "- Access and validation messages keep their warning color instead of inheriting the previous message's.",
+                    "- A failed sync raises a warning on the status bar instead of failing silently.",
+                    "- The update download has a Cancel button. Canceling removes the partial file and leaves the installed version untouched.",
+                    "- Status messages return to Ready after a few seconds; warnings and refusals stay until replaced.",
+                    "- The portal Assistance Desk email and trunkline are labeled as pending confirmation until the office verifies them.",
+                    "",
+                    "#### Under the hood",
+                    "- Reorganized internal code with no behavior change: the offline replay engine, the session logic, and the security helpers each live in their own files, and unused code was removed. The published download is roughly half a megabyte smaller."
+                )
+            })
+
+            history.Add(New LocalHistoryEntry With {
+                .VersionText = "3.0",
+                .ReleaseDate = New DateTime(2026, 11, 2),
+                .MarkdownBody = Lines(
+                    "### What's New in v3.0",
+                    "",
+                    "- Updated: improvements to the Configuration module, improvements to the Data module, a sturdier offline data engine, smoother sign-in and server connection."
+                )
+            })
+
+            history.Add(New LocalHistoryEntry With {
+                .VersionText = "2.9",
+                .ReleaseDate = New DateTime(2026, 10, 31),
+                .MarkdownBody = Lines(
+                    "### What's New in v2.9",
+                    "",
+                    "- Updated: improvements to the BTA_OSG_DocumentTracking module, improvements to the Data module, smoother sign-in and server connection, a smoother, glitch-free Document Details and History window."
+                )
+            })
+
+            history.Add(New LocalHistoryEntry With {
+                .VersionText = "2.8",
+                .ReleaseDate = New DateTime(2026, 10, 6),
+                .MarkdownBody = Lines(
+                    "### What's New in v2.8",
+                    "",
+                    "- bug fixes: data sync, routing safeguards, and UI polish"
+                )
+            })
+
+            history.Add(New LocalHistoryEntry With {
+                .VersionText = "2.7",
+                .ReleaseDate = New DateTime(2026, 10, 3),
+                .MarkdownBody = Lines(
+                    "### What's New in v2.7",
+                    "",
+                    "- Update the update system and the What's New window: same-version republishes now reach installed workstations, and release dates are back in the changelog",
+                    "- Rework the What's New window: changelog now comes from GitHub releases",
+                    "- Updated: main window improvements, a clearer, more complete What's New window, improvements to the BTA_OSG_DocumentTracking module, a better update experience."
+                )
+            })
+
+            history.Add(New LocalHistoryEntry With {
+                .VersionText = "2.6",
+                .ReleaseDate = New DateTime(2026, 10, 3),
+                .MarkdownBody = Lines(
+                    "### What's New in v2.6",
+                    "",
+                    "- The Document Details and History window is smoother: resizing or maximizing it no longer leaves flicker, ghost copies, or black marks, especially on the Document Overview tab.",
+                    "- The step-by-step routing roadmap now reflects where documents really are: a freshly registered document starts at its assigned desk (step 2) instead of skipping ahead to the Secretary-General's step."
+                )
+            })
 
             history.Add(New LocalHistoryEntry With {
                 .VersionText = "2.5",
@@ -500,7 +619,8 @@ Namespace BTA_OSG
                         sections.Add(New ChangelogSection With {
                             .Heading = FormatReleaseHeading(AppUpdateService.FormatTagLabel(rel.TagName), headingDate),
                             .SectionDate = headingDate,
-                            .Bullets = localEntry.Bullets
+                            .Bullets = If(localEntry.MarkdownBody = "", localEntry.Bullets, Nothing),
+                            .MarkdownBody = localEntry.MarkdownBody
                         })
                     Else
                         sections.Add(New ChangelogSection With {
@@ -518,7 +638,8 @@ Namespace BTA_OSG
                 sections.Add(New ChangelogSection With {
                     .Heading = CuratedHeading(entry),
                     .SectionDate = entry.ReleaseDate,
-                    .Bullets = entry.Bullets
+                    .Bullets = If(entry.MarkdownBody = "", entry.Bullets, Nothing),
+                    .MarkdownBody = entry.MarkdownBody
                 })
             Next
 

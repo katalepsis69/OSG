@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS documents (
     document_title VARCHAR(255) NOT NULL,
     requester_id INT UNSIGNED NOT NULL,
     public_status ENUM('Received', 'Under Review', 'For Processing', 'Approved', 'Ready for Release', 'Rejected') DEFAULT 'Received',
+    release_url VARCHAR(1000) NULL, -- Validated HTTPS link to approved/released digital copy
     imported_at DATETIME NULL, -- Populated by internal bridge import_ack.php
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     KEY idx_imported (imported_at),
@@ -103,13 +104,14 @@ SELECT
     category,
     document_title,
     public_status,
+    release_url,
     created_at
 FROM documents;
 
 -- 8. Dedicated Local User Grants
 -- Security Invariant: Exactly one local user 'portal'@'localhost'.
 -- User has SELECT plus INSERT on osg.documents, column-level UPDATE limited
--- to (public_status, imported_at), and INSERT on osg.counters so a counter
+-- to (public_status, imported_at, release_url), and INSERT on osg.counters so a counter
 -- row can be created for a new prefix or year.
 CREATE USER IF NOT EXISTS 'portal'@'localhost' IDENTIFIED BY 'REPLACE_WITH_SECURE_PORTAL_DB_PASSWORD';
 
@@ -118,7 +120,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON osg.otp_codes TO 'portal'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON osg.requesters TO 'portal'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON osg.counters TO 'portal'@'localhost';
 GRANT SELECT, INSERT ON osg.documents TO 'portal'@'localhost';
-GRANT UPDATE (public_status, imported_at) ON osg.documents TO 'portal'@'localhost';
+GRANT UPDATE (public_status, imported_at, release_url) ON osg.documents TO 'portal'@'localhost';
 GRANT SELECT ON osg.public_documents TO 'portal'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON osg.public_milestones TO 'portal'@'localhost';
 

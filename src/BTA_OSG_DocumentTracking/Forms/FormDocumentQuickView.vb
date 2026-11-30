@@ -44,16 +44,18 @@ Namespace BTA_OSG
             Dim pnlCard As New Panel With {
                 .Dock = DockStyle.Fill,
                 .BackColor = CivicCalmTheme.ColorSurface,
+                .AutoScroll = True,
                 .Padding = New Padding(20),
                 .Margin = New Padding(14)
             }
+            AddHandler pnlCard.Paint, Sub(s, pe) ControlPaint.DrawBorder(pe.Graphics, pnlCard.ClientRectangle, CivicCalmTheme.ColorBorder, ButtonBorderStyle.Solid)
 
             Dim lblCode As New Label With {
                 .Text = doc("DocCode").ToString(),
                 .Font = CivicCalmTheme.FontIdentifier,
                 .ForeColor = CivicCalmTheme.ColorPrimary,
                 .Dock = DockStyle.Top,
-                .Height = 30,
+                .Height = 26,
                 .TextAlign = ContentAlignment.MiddleLeft
             }
 
@@ -62,7 +64,8 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontFormTitle,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .Dock = DockStyle.Top,
-                .Height = 56,
+                .Height = 48,
+                .AutoEllipsis = True,
                 .TextAlign = ContentAlignment.MiddleLeft
             }
 
@@ -71,9 +74,9 @@ Namespace BTA_OSG
                 .Text = "Status: " & DocumentStatus.DisplayName(status),
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .Dock = DockStyle.Top,
-                .Height = 30,
+                .Height = 32,
                 .TextAlign = ContentAlignment.MiddleLeft,
-                .Padding = New Padding(6, 4, 0, 0)
+                .Padding = New Padding(10, 0, 10, 0)
             }
             ApplyStatusTint(lblStatus, status)
 
@@ -116,7 +119,9 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontMicrocopy,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .Dock = DockStyle.Top,
-                .Height = 44,
+                .AutoSize = True,
+                .MaximumSize = New Size(440, 0),
+                .Padding = New Padding(0, 10, 0, 4),
                 .TextAlign = ContentAlignment.MiddleLeft
             }
 
@@ -125,19 +130,26 @@ Namespace BTA_OSG
                 .FlowDirection = FlowDirection.RightToLeft,
                 .WrapContents = False,
                 .Height = 52,
-                .BackColor = CivicCalmTheme.ColorSurface
+                .Padding = New Padding(0, 0, 14, 0),
+                .BackColor = CivicCalmTheme.ColorCanvas
             }
             Dim btnClose = CivicCalmTheme.CreateIconButton("&Close", "x", 14, minHeight:=32, margin:=New Padding(8, 8, 0, 8))
             AddHandler btnClose.Click, Sub()
                                            Me.DialogResult = DialogResult.Cancel
                                            Me.Close()
                                        End Sub
-            Dim btnFull = CivicCalmTheme.CreateIconButton("&Full Details", "file-text", 14, backColor:=CivicCalmTheme.ColorPrimary, minHeight:=32)
+            Dim btnPrintSlip = CivicCalmTheme.CreateIconButton("&Print Slip", "printer", 14, minHeight:=32, margin:=New Padding(8, 8, 0, 8))
+            AddHandler btnPrintSlip.Click, Sub()
+                                               Dim docObj = EmbeddedDB.GetDocumentByID(docId)
+                                               If docObj Is Nothing Then Return
+                                               RoutingSlipPrintService.ShowPreview(docObj, EmbeddedDB.GetRoutingLogsForDocument(docId), EmbeddedDB.GetDirectivesForDocument(docId), Me)
+                                           End Sub
+            Dim btnFull = CivicCalmTheme.CreateIconButton("&Full Details", "file-text", 14, backColor:=CivicCalmTheme.ColorPrimary, minHeight:=32, margin:=New Padding(0, 8, 0, 8))
             AddHandler btnFull.Click, Sub()
                                           Me.DialogResult = DialogResult.OK
                                           Me.Close()
                                       End Sub
-            flwButtons.Controls.AddRange(New Control() {btnClose, btnFull})
+            flwButtons.Controls.AddRange(New Control() {btnClose, btnPrintSlip, btnFull})
 
             pnlCard.Controls.Add(lblLastAction)
             pnlCard.Controls.Add(tbl)
@@ -146,6 +158,7 @@ Namespace BTA_OSG
             pnlCard.Controls.Add(lblCode)
             Me.Controls.Add(pnlCard)
             Me.Controls.Add(flwButtons)
+            UiBuffering.EnableDeep(Me)
 
             Me.AcceptButton = btnFull
             Me.CancelButton = btnClose
@@ -176,16 +189,15 @@ Namespace BTA_OSG
         End Sub
 
         Private Sub ApplyStatusTint(lbl As Label, status As String)
-            ' One status-color vocabulary: the pairs come from DataGridStyler so the
-            ' quick view and every grid tint the same code identically.
+            ' Bold semantic pill vocabulary: matches the table badges identically.
             Dim backColor As Color = Nothing
             Dim foreColor As Color = Nothing
-            If DataGridStyler.StatusColors(status, backColor, foreColor) Then
+            If DataGridStyler.BoldStatusColors(status, backColor, foreColor) Then
                 lbl.BackColor = backColor
                 lbl.ForeColor = foreColor
             Else
-                lbl.BackColor = CivicCalmTheme.ColorStatusPendingBg
-                lbl.ForeColor = CivicCalmTheme.ColorStatusPendingFg
+                lbl.BackColor = CivicCalmTheme.ColorBadgePendingBg
+                lbl.ForeColor = CivicCalmTheme.ColorBadgeText
             End If
         End Sub
     End Class

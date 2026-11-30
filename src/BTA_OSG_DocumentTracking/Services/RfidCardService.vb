@@ -40,21 +40,6 @@ Namespace BTA_OSG
             Return newId
         End Function
 
-        Public Sub RevokeCard(cardId As Integer, revokedBy As Integer, reason As String)
-            Using conn As SqlConnection = _connFactory.CreateConnection()
-                Using cmd As New SqlCommand("UPDATE tbl_RfidCards SET IsActive = 0, RevokedByUserID = @rb, RevocationReason = @rr, RevokedAtUTC = SYSUTCDATETIME() WHERE RfidCardID = @id", conn)
-                    cmd.Parameters.AddWithValue("@rb", revokedBy)
-                    cmd.Parameters.AddWithValue("@rr", If(reason IsNot Nothing, CType(reason, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@id", cardId)
-                    cmd.ExecuteNonQuery()
-                End Using
-            End Using
-
-            If _auditService IsNot Nothing Then
-                _auditService.LogEvent("RFID_REVOKED", "RfidCard", cardId.ToString(), Nothing, Nothing, Nothing, True, reason)
-            End If
-        End Sub
-
         ''' <summary>
         ''' Lost-badge recovery: deactivates every active card of the account and returns how
         ''' many were revoked. The Admin grid carries no card id, so revocation keys on the

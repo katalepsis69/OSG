@@ -35,12 +35,11 @@ Namespace BTA_OSG
             pnlCards.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 25.0F))
             pnlCards.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
 
-            ' The four cards are office-wide counts; only the grid below follows the section
-            ' and category filters, so the labels state their scope.
-            lblStatTotalDocs = CreateStatCard(pnlCards, 0, "TOTAL OSG DOCUMENTS (ALL)", "0", CivicCalmTheme.ColorPrimary)
-            lblStatForReview = CreateStatCard(pnlCards, 1, "PENDING REVIEW (ALL)", "0", CivicCalmTheme.ColorInfo)
-            lblStatForRevision = CreateStatCard(pnlCards, 2, "ACTION REQD (REVISION, ALL)", "0", CivicCalmTheme.ColorDanger)
-            lblStatVaultStorage = CreateStatCard(pnlCards, 3, "APPROVED / RELEASED (ALL)", "0", CivicCalmTheme.ColorAccentSG)
+            ' The four cards are office-wide counts; clicking a card filters the grid below to that slice.
+            lblStatTotalDocs = CreateStatCard(pnlCards, 0, "TOTAL OSG DOCUMENTS (ALL)", "0", CivicCalmTheme.ColorPrimary, Sub() FilterDashboardByStatus(""))
+            lblStatForReview = CreateStatCard(pnlCards, 1, "PENDING REVIEW (ALL)", "0", CivicCalmTheme.ColorInfo, Sub() FilterDashboardByStatus("For Review"))
+            lblStatForRevision = CreateStatCard(pnlCards, 2, "ACTION REQD (REVISION, ALL)", "0", CivicCalmTheme.ColorDanger, Sub() FilterDashboardByStatus("For Revision"))
+            lblStatVaultStorage = CreateStatCard(pnlCards, 3, "APPROVED / RELEASED (ALL)", "0", CivicCalmTheme.ColorAccentSG, Sub() FilterDashboardByStatus("Approved"))
 
             Dim pnlGridCard As New Panel With {
                 .Dock = DockStyle.Fill,
@@ -85,7 +84,8 @@ Namespace BTA_OSG
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .ForeColor = CivicCalmTheme.ColorInk
             }
-            cmbDashSection.Items.AddRange(New Object() {"All Sections", "Records Section", "Secretariat", "Legislative Section", "Finance Section", "Travel Section"})
+            cmbDashSection.Items.AddRange(New Object() {SectionNames.All})
+            cmbDashSection.Items.AddRange(SectionNames.DeskNames)
             cmbDashSection.SelectedIndex = 0
             AddHandler cmbDashSection.SelectedIndexChanged, Sub() RefreshActiveTabGrid()
 
@@ -143,7 +143,7 @@ Namespace BTA_OSG
             }
             AddHandler chkDashOnlyMine.CheckedChanged, Sub() RefreshActiveTabGrid()
 
-            btnDashResetFilters = CivicCalmTheme.CreateIconButton("&Reset Filters", "arrow-clockwise", 14, margin:=New Padding(16, 1, 0, 0))
+            btnDashResetFilters = CivicCalmTheme.CreateIconButton("&Clear Filters", "arrow-clockwise", 14, minHeight:=28, margin:=New Padding(16, 1, 0, 0))
             AddHandler btnDashResetFilters.Click, Sub()
                                                       cmbDashSection.SelectedIndex = 0
                                                       cmbDashCategory.SelectedIndex = 0
@@ -151,16 +151,16 @@ Namespace BTA_OSG
                                                       chkDashOnlyMine.Checked = False
                                                   End Sub
 
-            Dim btnQuickView = CivicCalmTheme.CreateIconButton("&Quick View", "eye", 14, minHeight:=28, margin:=New Padding(8, 1, 0, 0))
-            AddHandler btnQuickView.Click, Sub() OpenSelectedDocumentQuickView(dgvDashRecent)
-
-            Dim btnPrintDashSlip = CivicCalmTheme.CreateIconButton("&Print Slip", "printer", 14, minHeight:=28, margin:=New Padding(8, 1, 0, 0))
-            AddHandler btnPrintDashSlip.Click, Sub() PrintSelectedDocumentRoutingSlip(dgvDashRecent)
+            Dim btnDashNewDoc = CivicCalmTheme.CreateIconButton("&New Document", "plus", 14, backColor:=CivicCalmTheme.ColorPrimary, minHeight:=28, margin:=New Padding(8, 1, 0, 0))
+            AddHandler btnDashNewDoc.Click, Sub()
+                                                SwitchNavView(2)
+                                                txtTitle?.Focus()
+                                            End Sub
 
             btnRouteSelected = CivicCalmTheme.CreateIconButton("Route &Selection", "arrows-split", 14, minHeight:=28, margin:=New Padding(8, 1, 0, 0))
             AddHandler btnRouteSelected.Click, Sub() RouteSelectedDocuments(dgvDashRecent)
 
-            pnlFilterBar.Controls.AddRange(New Control() {lblSecFilter, cmbDashSection, lblCatFilter, cmbDashCategory, lblStatusFilter, cmbDashStatus, chkDashOnlyMine, btnDashResetFilters, btnQuickView, btnPrintDashSlip, btnRouteSelected})
+            pnlFilterBar.Controls.AddRange(New Control() {lblSecFilter, cmbDashSection, lblCatFilter, cmbDashCategory, lblStatusFilter, cmbDashStatus, chkDashOnlyMine, btnDashResetFilters, btnDashNewDoc, btnRouteSelected})
 
             dgvDashRecent = New DataGridView With {
                 .Dock = DockStyle.Fill,
@@ -168,6 +168,7 @@ Namespace BTA_OSG
                 .AllowUserToAddRows = False
             }
             DataGridStyler.ApplyCivicStyle(dgvDashRecent)
+            AttachDocumentGridContextMenu(dgvDashRecent)
             AddHandler dgvDashRecent.CellDoubleClick, Sub(s, e) If e.RowIndex >= 0 Then OpenSelectedDocumentDetail(dgvDashRecent)
             AddHandler dgvDashRecent.KeyDown, Sub(s, e) HandleDocumentGridKeys(dgvDashRecent, e)
 
@@ -183,7 +184,17 @@ Namespace BTA_OSG
             viewDashboard.Controls.Add(tblDashboard)
         End Sub
 
-        Private Function CreateStatCard(parent As TableLayoutPanel, colIndex As Integer, title As String, initVal As String, accentBg As Color) As Label
+        Private Sub FilterDashboardByStatus(displayStatus As String)
+            If cmbDashStatus Is Nothing Then Return
+            If String.IsNullOrEmpty(displayStatus) Then
+                cmbDashStatus.SelectedIndex = 0
+                Return
+            End If
+            Dim idx = cmbDashStatus.Items.IndexOf(displayStatus)
+            If idx >= 0 Then cmbDashStatus.SelectedIndex = idx
+        End Sub
+
+        Private Function CreateStatCard(parent As TableLayoutPanel, colIndex As Integer, title As String, initVal As String, accentBg As Color, Optional onClick As Action = Nothing) As Label
             Dim pnlCard As New Panel With {
                 .Dock = DockStyle.Fill,
                 .BackColor = CivicCalmTheme.ColorSurface,
@@ -214,6 +225,14 @@ Namespace BTA_OSG
                 .Padding = New Padding(12, 0, 0, 4),
                 .TextAlign = ContentAlignment.MiddleLeft
             }
+
+            If onClick IsNot Nothing Then
+                For Each c As Control In New Control() {pnlCard, pnlBar, lblT, lblV}
+                    c.Cursor = Cursors.Hand
+                    AddHandler c.Click, Sub() onClick()
+                    tipNav?.SetToolTip(c, "Filter document list by " & title.ToLowerInvariant())
+                Next
+            End If
 
             pnlCard.Controls.Add(lblV)
             pnlCard.Controls.Add(lblT)

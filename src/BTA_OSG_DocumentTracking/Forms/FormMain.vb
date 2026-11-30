@@ -50,7 +50,10 @@ Namespace BTA_OSG
         ' recreated only when the session or the dashboard filters change.
         Private _activeDocsView As DataView
         Private _activeDocsViewKey As String
+        Private _unfilteredDocsView As DataView
+        Private _unfilteredDocsViewKey As String
         Private _auditView As DataView
+        Private ReadOnly _lastBoundRowCounts As New Dictionary(Of DataGridView, Integer)()
         Private tmrResizeRefresh As Timer
 
         ' "New documents routed to me" signal: the sync diff feeds a nav badge plus one
@@ -83,6 +86,10 @@ Namespace BTA_OSG
         Private activeViewRetry As Action = Nothing
         Private tipNav As ToolTip
         Private pnlBrand As Panel
+        Private lblBrand As Label
+        Private lblBrandSub As Label
+        Private btnNavToggle As Button
+        Private _sidebarCollapsed As Boolean = False
 
         ' Views (Panels)
         Private viewDashboard As Panel
@@ -232,6 +239,8 @@ Namespace BTA_OSG
             Me.StartPosition = FormStartPosition.CenterScreen
             Me.Font = CivicCalmTheme.FontBody
             Me.BackColor = CivicCalmTheme.ColorCanvas
+            Me.KeyPreview = True
+            AddHandler Me.KeyPress, AddressOf OnMainKeyPress
             ApplySavedWindowBounds()
 
             epValidation = New ErrorProvider With {
@@ -270,100 +279,6 @@ Namespace BTA_OSG
                 Task.Run(Async Function()
                              Await PortalServerManager.EnsureRunningAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(False)
                          End Function)
-            End If
-        End Sub
-
-        Private Sub SetupFooterStatusStrip()
-            stsFooter = New StatusStrip With {
-                .Dock = DockStyle.Bottom,
-                .BackColor = CivicCalmTheme.ColorWell,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .Font = CivicCalmTheme.FontMicrocopy,
-                .SizingGrip = False
-            }
-
-            Dim dbBadge = If(Program.IsDatabaseConnected, "[ DB: SQL Server Connected ]", "[ DB: Offline Embedded Cache ]")
-            lblStatusMessage = New ToolStripStatusLabel With {
-                .Text = "Ready " & dbBadge,
-                .Spring = True,
-                .TextAlign = ContentAlignment.MiddleLeft,
-                .ForeColor = CivicCalmTheme.ColorInk
-            }
-
-            lblStatusCount = New ToolStripStatusLabel With {
-                .Text = "0 Records",
-                .BorderSides = ToolStripStatusLabelBorderSides.Left,
-                .BorderStyle = Border3DStyle.Etched,
-                .ForeColor = CivicCalmTheme.ColorInkMuted,
-                .Padding = New Padding(8, 0, 8, 0)
-            }
-
-            lblStatusClock = New ToolStripStatusLabel With {
-                .Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                .BorderSides = ToolStripStatusLabelBorderSides.Left,
-                .BorderStyle = Border3DStyle.Etched,
-                .ForeColor = CivicCalmTheme.ColorInkMuted,
-                .Padding = New Padding(8, 0, 8, 0)
-            }
-
-            ' The DB badge lives in its own slot so the clock tick can restate it when the
-            ' sync poller flips the connection mid-session, without clobbering operator
-            ' warnings that use the message slot.
-            lblDbState = New ToolStripStatusLabel With {
-                .Text = dbBadge,
-                .BorderSides = ToolStripStatusLabelBorderSides.Left,
-                .BorderStyle = Border3DStyle.Etched,
-                .ForeColor = CivicCalmTheme.ColorInkMuted,
-                .Padding = New Padding(8, 0, 8, 0)
-            }
-
-            Dim currentVer = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version
-            Dim verText = If(currentVer IsNot Nothing, $"v{AppUpdateService.FormatVersion(currentVer)}", "v?")
-            Dim lblVersion = New ToolStripStatusLabel With {
-                .Text = $"{verText} (What's New)",
-                .BorderSides = ToolStripStatusLabelBorderSides.Left,
-                .BorderStyle = Border3DStyle.Etched,
-                .ForeColor = CivicCalmTheme.ColorPrimary,
-                .Padding = New Padding(8, 0, 8, 0),
-                .IsLink = True,
-                .LinkBehavior = LinkBehavior.HoverUnderline
-            }
-            AddHandler lblVersion.Click, Async Sub() Await AppUpdateService.CheckAndApplyUpdateAsync(Me)
-
-            stsFooter.Items.AddRange(New ToolStripItem() {lblStatusMessage, lblStatusCount, lblDbState, lblVersion, lblStatusClock})
-            Me.Controls.Add(stsFooter)
-            _readyStatusText = "Ready " & dbBadge
-
-            tmrClock = New Timer With {
-                .Interval = 1000,
-                .Enabled = True
-            }
-            AddHandler tmrClock.Tick, Sub()
-                                          If lblStatusClock IsNot Nothing AndAlso Not Me.IsDisposed Then
-                                              lblStatusClock.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
-                                          End If
-                                          If lblDbState IsNot Nothing AndAlso Not Me.IsDisposed Then
-                                              lblDbState.Text = If(Program.IsDatabaseConnected, "[ DB: SQL Server Connected ]", "[ DB: Offline Embedded Cache ]")
-                                          End If
-                                          ExpireTransientStatus()
-                                          EnforceSessionTimeout()
-                                      End Sub
-
-            ' Multi-workstation sync polling: the configured interval (floor 5s) plus a
-            ' one-time jitter so seats booted at the same time do not poll in one wave.
-            tmrSqlSync = New Timer With {
-                .Interval = AppSettings.Instance.DatabaseSettings.EffectiveSyncIntervalSeconds() * 1000 + _sqlSyncJitterMs,
-                .Enabled = True
-            }
-            AddHandler tmrSqlSync.Tick, Sub() OnSqlSyncTick()
-
-            If AppSettings.Instance.PortalSettings.PortalEnabled Then
-                Dim pollSec = Math.Max(10, AppSettings.Instance.PortalSettings.PollIntervalSeconds)
-                tmrPortalPoll = New Timer With {
-                    .Interval = pollSec * 1000,
-                    .Enabled = True
-                }
-                AddHandler tmrPortalPoll.Tick, Sub() OnPortalPollTick()
             End If
         End Sub
 
@@ -460,20 +375,23 @@ Namespace BTA_OSG
             SyncLock EmbeddedDB.SyncRoot
                 Dim dt = EmbeddedDB.DataSet.Tables("Documents")
                 If dt Is Nothing OrElse Not dt.Columns.Contains("AssignedStaff") Then Return
-                For Each row As DataRow In dt.Select(String.Format("AssignedStaff = '{0}'", myName.Replace("'", "''")))
-                    currentIds.Add(Convert.ToInt32(row("DocumentID")))
+                For Each row As DataRow In dt.Rows
+                    If Not IsDBNull(row("AssignedStaff")) AndAlso
+                       String.Equals(row("AssignedStaff").ToString(), myName, StringComparison.OrdinalIgnoreCase) Then
+                        currentIds.Add(Convert.ToInt32(row("DocumentID")))
+                    End If
                 Next
             End SyncLock
 
             If _lastMyDocIds IsNot Nothing Then
-                Dim fresh As New List(Of Integer)()
+                Dim freshCount As Integer = 0
                 For Each id In currentIds
-                    If Not _lastMyDocIds.Contains(id) AndAlso Not _ownDocIds.Contains(id) Then fresh.Add(id)
+                    If Not _lastMyDocIds.Contains(id) AndAlso Not _ownDocIds.Contains(id) Then freshCount += 1
                 Next
-                If fresh.Count > 0 Then
-                    _pendingNewForMe += fresh.Count
+                If freshCount > 0 Then
+                    _pendingNewForMe += freshCount
                     UpdateRegistryNavBadge()
-                    ReportStatus(String.Format("{0} new document(s) routed to you. Open the Document Registry to see them.", fresh.Count))
+                    ReportStatus(String.Format("{0} new document(s) routed to you. Open the Document Registry to see them.", freshCount))
                     System.Media.SystemSounds.Asterisk.Play()
                 End If
             End If
@@ -483,12 +401,11 @@ Namespace BTA_OSG
         Private Sub UpdateRegistryNavBadge()
             If navButtons Is Nothing OrElse navButtons.Count <= 2 Then Return
             Dim btn = navButtons(2)
-            If _pendingNewForMe > 0 Then
-                btn.Text = String.Format("Document Registry ({0} new)", _pendingNewForMe)
-                tipNav.SetToolTip(btn, String.Format("Document Registry ({0} new document(s) routed to you)", _pendingNewForMe))
-            Else
-                btn.Text = "Document Registry"
-                tipNav.SetToolTip(btn, Nothing)
+            Dim nextText = If(_sidebarCollapsed, "", If(_pendingNewForMe > 0, String.Format("Registry ({0} new)", _pendingNewForMe), "Document Registry"))
+            Dim nextTip = If(_pendingNewForMe > 0, String.Format("Document Registry ({0} new document(s) routed to you)", _pendingNewForMe), If(_sidebarCollapsed, "Document Registry", Nothing))
+            If btn.Text <> nextText Then btn.Text = nextText
+            If Not String.Equals(tipNav.GetToolTip(btn), If(nextTip, ""), StringComparison.Ordinal) Then
+                tipNav.SetToolTip(btn, nextTip)
             End If
         End Sub
 
@@ -566,374 +483,6 @@ Namespace BTA_OSG
             End If
             MyBase.OnFormClosing(e)
         End Sub
-
-        Private Sub SetupSidebar()
-            pnlSidebar = New Panel With {
-                .Name = "pnlSidebar",
-                .Dock = DockStyle.Left,
-                .Width = 196,
-                .BackColor = CivicCalmTheme.ColorSurface,
-                .Padding = New Padding(10)
-            }
-
-            pnlBrand = New Panel With {
-                .Dock = DockStyle.Top,
-                .Height = 76,
-                .BackColor = CivicCalmTheme.ColorSurface,
-                .Margin = New Padding(0, 0, 0, 8),
-                .Padding = New Padding(2, 4, 2, 4)
-            }
-
-            Dim pnlBrandText As New Panel With {
-                .Dock = DockStyle.Fill,
-                .Padding = New Padding(0, 2, 0, 0),
-                .BackColor = CivicCalmTheme.ColorSurface
-            }
-            Dim lblBrand As New Label With {
-                .Text = "BTA PARLIAMENT" & vbCrLf & "OFFICE OF THE SG",
-                .Font = CivicCalmTheme.FontFormTitle,
-                .ForeColor = CivicCalmTheme.ColorPrimary,
-                .Dock = DockStyle.Top,
-                .Height = 44,
-                .TextAlign = ContentAlignment.MiddleLeft
-            }
-            Dim lblBrandSub As New Label With {
-                .Text = "DOCUMENT TRACKING SYSTEM",
-                .Font = CivicCalmTheme.FontMicrocopy,
-                .ForeColor = CivicCalmTheme.ColorInkMuted,
-                .Dock = DockStyle.Top,
-                .Height = 20,
-                .TextAlign = ContentAlignment.MiddleLeft
-            }
-            pnlBrandText.Controls.AddRange(New Control() {lblBrandSub, lblBrand})
-            pnlBrand.Controls.Add(pnlBrandText)
-
-            Dim pnlNavStack As New FlowLayoutPanel With {
-                .Dock = DockStyle.Fill,
-                .FlowDirection = FlowDirection.TopDown,
-                .WrapContents = False,
-                .AutoScroll = True,
-                .BackColor = CivicCalmTheme.ColorSurface
-            }
-
-            tipNav = New ToolTip()
-
-            Dim navItems As New List(Of String) From {"Dashboard", "Data Analytics", "Document Registry", "SG Directives", "Search & Storage", "User & RFID Admin", "Audit Trail", "Portal Intake"}
-            Dim navIcons As New List(Of String) From {"squares-four", "chart-bar", "file-text", "arrows-split", "magnifying-glass", "user-gear", "shield-check", "globe"}
-
-            For i As Integer = 0 To navItems.Count - 1
-                Dim idx As Integer = i
-                navNames.Add(navItems(i))
-                navIconNames.Add(navIcons(i))
-                Dim btn As New Button With {
-                    .Name = "btnNav_" & navItems(i).Replace(" "c, "_"c),
-                    .Text = navItems(i),
-                    .Size = New Size(172, 38),
-                    .Margin = New Padding(0, 0, 0, 4),
-                    .FlatStyle = FlatStyle.Flat,
-                    .Font = CivicCalmTheme.FontBody,
-                    .TextAlign = ContentAlignment.MiddleLeft,
-                    .Cursor = Cursors.Hand,
-                    .UseMnemonic = False,
-                    .ForeColor = CivicCalmTheme.ColorInkMuted,
-                    .BackColor = CivicCalmTheme.ColorSurface,
-                    .Image = AppAssets.GetIcon(navIcons(i), 18, CivicCalmTheme.ColorInkMuted),
-                    .ImageAlign = ContentAlignment.MiddleLeft,
-                    .TextImageRelation = TextImageRelation.ImageBeforeText,
-                    .Padding = New Padding(8, 0, 0, 0)
-                }
-                btn.FlatAppearance.BorderSize = 1
-                btn.FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
-                btn.FlatAppearance.MouseOverBackColor = CivicCalmTheme.ColorWell
-
-                ' Feature-gated destinations drop out of the nav when switched off in the
-                ' connect dialog's options. Visible toggling keeps every button's index
-                ' stable, so the view switcher's fixed cases never shift.
-                If navItems(i) = "Data Analytics" AndAlso Not AppSettings.Instance.AnalyticsEnabled Then btn.Visible = False
-                If navItems(i) = "Portal Intake" AndAlso Not AppSettings.Instance.PortalSettings.PortalEnabled Then btn.Visible = False
-
-                AddHandler btn.Click, Sub() SwitchNavView(idx)
-                navButtons.Add(btn)
-                pnlNavStack.Controls.Add(btn)
-            Next
-
-            Dim pnlSidebarFooter As New Panel With {
-                .Name = "pnlSidebarFooter",
-                .Dock = DockStyle.Bottom,
-                .Height = 44,
-                .Padding = New Padding(0, 6, 0, 0),
-                .BackColor = CivicCalmTheme.ColorSurface
-            }
-
-            btnCheckUpdate = New Button With {
-                .Name = "btnNav_WhatsNew",
-                .Text = "What's New",
-                .Dock = DockStyle.Fill,
-                .FlatStyle = FlatStyle.Flat,
-                .Font = CivicCalmTheme.FontBody,
-                .TextAlign = ContentAlignment.MiddleLeft,
-                .Cursor = Cursors.Hand,
-                .UseMnemonic = False,
-                .ForeColor = CivicCalmTheme.ColorInkMuted,
-                .BackColor = CivicCalmTheme.ColorSurface,
-                .Image = AppAssets.GetIcon("sparkle", 18, CivicCalmTheme.ColorInkMuted),
-                .ImageAlign = ContentAlignment.MiddleLeft,
-                .TextImageRelation = TextImageRelation.ImageBeforeText,
-                .Padding = New Padding(8, 0, 0, 0)
-            }
-            btnCheckUpdate.FlatAppearance.BorderSize = 1
-            btnCheckUpdate.FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
-            btnCheckUpdate.FlatAppearance.MouseOverBackColor = CivicCalmTheme.ColorWell
-            AddHandler btnCheckUpdate.Click, Async Sub()
-                btnCheckUpdate.Enabled = False
-                Dim origText = btnCheckUpdate.Text
-                btnCheckUpdate.Text = "Checking..."
-                Try
-                    Await AppUpdateService.CheckAndApplyUpdateAsync(Me, Sub()
-                        btnCheckUpdate.Text = origText
-                        btnCheckUpdate.Enabled = True
-                    End Sub)
-                Finally
-                    btnCheckUpdate.Text = origText
-                    btnCheckUpdate.Enabled = True
-                End Try
-            End Sub
-            pnlSidebarFooter.Controls.Add(btnCheckUpdate)
-
-            pnlSidebar.Controls.Add(pnlNavStack)
-            pnlSidebar.Controls.Add(pnlSidebarFooter)
-            pnlSidebar.Controls.Add(pnlBrand)
-            pnlNavStack.BringToFront()
-            Me.Controls.Add(pnlSidebar)
-        End Sub
-
-        Private Sub SwitchNavView(index As Integer)
-            ' Admin and Audit expose every user's record (badge UIDs included) and every
-            ' audit event. Evaluated per click so a logout re-gates without rebuilding the
-            ' sidebar; the write actions stay gated separately at their own sites.
-            Dim navName = navNames(index)
-            Dim role = If(CurrentUser IsNot Nothing AndAlso CurrentUser.Table.Columns.Contains("Role") AndAlso Not IsDBNull(CurrentUser("Role")), CurrentUser("Role").ToString(), "")
-            Dim privileged As Boolean = (role = "System Administrator" OrElse role = "Secretary-General")
-            If (navName = "User & RFID Admin" OrElse navName = "Audit Trail") AndAlso Not privileged Then
-                lblStatusMessage.Text = If(CurrentUser Is Nothing,
-                    "Sign in with a badge before opening this screen.",
-                    "Access Denied: this screen is limited to the System Administrator and the Secretary-General.")
-                lblStatusMessage.ForeColor = CivicCalmTheme.ColorDanger
-                Return
-            End If
-            activeNavIndex = index
-            ' The operator is now looking at the documents the badge was pointing at.
-            If index = 0 OrElse index = 2 Then
-                _pendingNewForMe = 0
-                UpdateRegistryNavBadge()
-            End If
-            For i As Integer = 0 To navButtons.Count - 1
-                If i = index Then
-                    navButtons(i).BackColor = CivicCalmTheme.ColorPrimarySoft
-                    navButtons(i).ForeColor = CivicCalmTheme.ColorPrimary
-                    navButtons(i).Font = CivicCalmTheme.FontFieldLabel
-                    navButtons(i).FlatAppearance.BorderColor = CivicCalmTheme.ColorPrimary
-                    If i < navIconNames.Count Then
-                        navButtons(i).Image = AppAssets.GetIcon(navIconNames(i), 18, CivicCalmTheme.ColorPrimary)
-                    End If
-                Else
-                    navButtons(i).BackColor = CivicCalmTheme.ColorSurface
-                    navButtons(i).ForeColor = CivicCalmTheme.ColorInkMuted
-                    navButtons(i).Font = CivicCalmTheme.FontBody
-                    navButtons(i).FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
-                    If i < navIconNames.Count Then
-                        navButtons(i).Image = AppAssets.GetIcon(navIconNames(i), 18, CivicCalmTheme.ColorInkMuted)
-                    End If
-                End If
-            Next
-
-            ' Controls.Clear() disposes what it removes, and these view panels are built once, so
-            ' remove them without disposing or the next visit re-adds a dead control.
-            pnlContent.SuspendLayout()
-            Try
-                While pnlContent.Controls.Count > 0
-                    pnlContent.Controls.RemoveAt(0)
-                End While
-                Select Case index
-                    Case 0 : pnlContent.Controls.Add(viewDashboard)
-                    Case 1 : If viewAnalytics IsNot Nothing Then pnlContent.Controls.Add(viewAnalytics)
-                    Case 2 : pnlContent.Controls.Add(viewRegistry)
-                    Case 3 : pnlContent.Controls.Add(viewDirectives)
-                    Case 4 : pnlContent.Controls.Add(viewSearch)
-                    Case 5 : pnlContent.Controls.Add(viewAdmin)
-                    Case 6 : pnlContent.Controls.Add(viewAudit)
-                    Case 7 : If viewPortalIntake IsNot Nothing Then pnlContent.Controls.Add(viewPortalIntake)
-                End Select
-            Finally
-                pnlContent.ResumeLayout(True)
-            End Try
-
-            ' The grid balance must measure after layout resumes: inside the suspended pass it
-            ' read pre-layout bounds and cached wrong column widths until the next visit.
-            RefreshActiveTabGrid()
-        End Sub
-
-        Private Sub SetupHeader()
-            pnlHeader = New Panel With {
-                .Dock = DockStyle.Top,
-                .Height = 86,
-                .BackColor = CivicCalmTheme.ColorSurface,
-                .Padding = New Padding(20, 8, 20, 8)
-            }
-
-            Dim pnlBorderBottom As New Panel With {
-                .Dock = DockStyle.Bottom,
-                .Height = 1,
-                .BackColor = CivicCalmTheme.ColorBorder
-            }
-            pnlHeader.Controls.Add(pnlBorderBottom)
-
-            Dim tblHeader As New TableLayoutPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 2,
-                .RowCount = 1,
-                .BackColor = CivicCalmTheme.ColorSurface
-            }
-            tblHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 60.0F))
-            tblHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 40.0F))
-            tblHeader.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-
-            Dim pnlHeaderBrand As New TableLayoutPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 2,
-                .RowCount = 1,
-                .BackColor = CivicCalmTheme.ColorSurface
-            }
-            pnlHeaderBrand.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 74.0F))
-            pnlHeaderBrand.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            pnlHeaderBrand.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-
-            Dim picHeaderLogo = AppAssets.CreateLogoPictureBox(64)
-            picHeaderLogo.Anchor = AnchorStyles.Left
-            picHeaderLogo.Margin = New Padding(0, 0, 10, 0)
-
-            Dim pnlTitles As New FlowLayoutPanel With {
-                .Dock = DockStyle.Fill,
-                .FlowDirection = FlowDirection.TopDown,
-                .WrapContents = False,
-                .Margin = New Padding(0),
-                .Padding = New Padding(0, 8, 0, 0),
-                .BackColor = CivicCalmTheme.ColorSurface
-            }
-
-            lblTitle = New Label With {
-                .Text = "OFFICE OF THE SECRETARY-GENERAL : DOCUMENT TRACKING DESK",
-                .Font = CivicCalmTheme.FontFormTitle,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .AutoSize = True,
-                .Margin = New Padding(0, 0, 0, 4)
-            }
-
-            lblUserBadge = New Label With {
-                .Text = "[ RFID Logged Out: Access Restricted ]",
-                .Font = CivicCalmTheme.FontFieldLabel,
-                .ForeColor = CivicCalmTheme.ColorDanger,
-                .AutoSize = True,
-                .Margin = New Padding(0)
-            }
-
-            pnlTitles.Controls.AddRange(New Control() {lblTitle, lblUserBadge})
-            pnlHeaderBrand.Controls.Add(picHeaderLogo, 0, 0)
-            pnlHeaderBrand.Controls.Add(pnlTitles, 1, 0)
-
-            Dim pnlAuthActions As New FlowLayoutPanel With {
-                .Dock = DockStyle.Fill,
-                .FlowDirection = FlowDirection.RightToLeft,
-                .WrapContents = False,
-                .BackColor = CivicCalmTheme.ColorSurface
-            }
-
-            btnLogout = CivicCalmTheme.CreateIconButton("&Logout", "sign-out", margin:=New Padding(8, 14, 0, 0))
-            AddHandler btnLogout.Click, Sub() AuthenticateUser("")
-
-            btnScanRFID = CivicCalmTheme.CreateIconButton("&Tap RFID Smart Card", "identification-card", 18, backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0, 14, 0, 0))
-            AddHandler btnScanRFID.Click, Sub() ShowRFIDLoginDialog()
-
-            pnlAuthActions.Controls.AddRange(New Control() {btnLogout, btnScanRFID})
-
-            tblHeader.Controls.Add(pnlHeaderBrand, 0, 0)
-            tblHeader.Controls.Add(pnlAuthActions, 1, 0)
-            pnlHeader.Controls.Add(tblHeader)
-            tblHeader.BringToFront()
-            Me.Controls.Add(pnlHeader)
-        End Sub
-
-        Public Sub PopulateStaffDropdowns()
-            Dim prevStaff = If(cmbAssignedStaff.SelectedItem, "").ToString()
-            Dim prevDirAssign = If(cmbDirAssign.SelectedItem, "").ToString()
-
-            ' The replay worker mutates the Users table under the store lock; snapshot the
-            ' names under the same lock so the UI enumeration cannot race a row insertion.
-            Dim staffNames As New List(Of String)()
-            SyncLock EmbeddedDB.SyncRoot
-                For Each row As DataRow In EmbeddedDB.DataSet.Tables("Users").Rows
-                    staffNames.Add(row("FullName").ToString())
-                Next
-            End SyncLock
-
-            cmbAssignedStaff.BeginUpdate()
-            cmbDirAssign.BeginUpdate()
-            Try
-                cmbAssignedStaff.Items.Clear()
-                cmbDirAssign.Items.Clear()
-                For Each name As String In staffNames
-                    cmbAssignedStaff.Items.Add(name)
-                    cmbDirAssign.Items.Add(name)
-                Next
-
-                Dim staffIdx = If(Not String.IsNullOrEmpty(prevStaff), cmbAssignedStaff.Items.IndexOf(prevStaff), -1)
-                If staffIdx < 0 AndAlso CurrentUser IsNot Nothing Then
-                    ' Batch registration keeps retyping the same office; the assignee is the
-                    ' one thing that should default to the person at the keyboard.
-                    staffIdx = cmbAssignedStaff.Items.IndexOf(CurrentUser("FullName").ToString())
-                End If
-                If staffIdx >= 0 Then
-                    cmbAssignedStaff.SelectedIndex = staffIdx
-                ElseIf cmbAssignedStaff.Items.Count > 0 Then
-                    cmbAssignedStaff.SelectedIndex = 0
-                End If
-
-                Dim dirIdx = If(Not String.IsNullOrEmpty(prevDirAssign), cmbDirAssign.Items.IndexOf(prevDirAssign), -1)
-                If dirIdx >= 0 Then
-                    cmbDirAssign.SelectedIndex = dirIdx
-                ElseIf cmbDirAssign.Items.Count > 0 Then
-                    cmbDirAssign.SelectedIndex = 0
-                End If
-            Finally
-                cmbAssignedStaff.EndUpdate()
-                cmbDirAssign.EndUpdate()
-            End Try
-        End Sub
-
-        Private Sub ApplyCardBorder(pnl As Panel)
-            AddHandler pnl.Resize, Sub(s As Object, e As EventArgs) pnl.Invalidate()
-            AddHandler pnl.Paint, Sub(s As Object, pe As PaintEventArgs)
-                                      ControlPaint.DrawBorder(pe.Graphics, pnl.ClientRectangle, CivicCalmTheme.ColorBorder, ButtonBorderStyle.Solid)
-                                  End Sub
-        End Sub
-
-        Private Function CreateGridWatermark(parent As Control) As Label
-            Dim lbl As New Label With {
-                .Text = "No documents match the current filter criteria. Press Alt+C to clear filters.",
-                .Font = CivicCalmTheme.FontBody,
-                .ForeColor = CivicCalmTheme.ColorInkMuted,
-                .TextAlign = ContentAlignment.MiddleCenter,
-                .Dock = DockStyle.Fill,
-                .Visible = False,
-                .BackColor = CivicCalmTheme.ColorSurface
-            }
-            ' While the label doubles as the DESIGN 4.3 error banner, clicking it reruns the
-            ' registered retry action. Outside an error no retry is registered, so the click
-            ' does nothing and the banner stays non-interactive.
-            AddHandler lbl.Click, Sub() TryRetryActiveView()
-            parent.Controls.Add(lbl)
-            Return lbl
-        End Function
 
         ''' <summary>
         ''' Neutral status confirmations: ink-colored (they expire back to the ready line
@@ -1047,10 +596,15 @@ Namespace BTA_OSG
                 _activeDocsView = EmbeddedDB.GetVisibleDocuments(CurrentUser, selSec, selCat, If(mineOnly, CurrentUser("FullName").ToString(), ""), selStatusCode)
                 _activeDocsViewKey = viewKey
             End If
-            Dim visibleDocs = _activeDocsView
+            If _unfilteredDocsView Is Nothing OrElse sessionKey <> _unfilteredDocsViewKey Then
+                _unfilteredDocsView = EmbeddedDB.GetVisibleDocuments(CurrentUser)
+                _unfilteredDocsViewKey = sessionKey
+            End If
+            Dim dashboardDocs = _activeDocsView
+            Dim visibleDocs = _unfilteredDocsView
 
             Select Case activeNavIndex
-                Case 0 : RefreshDashboardGrid(visibleDocs)
+                Case 0 : RefreshDashboardGrid(dashboardDocs)
                 Case 1 : RefreshAnalyticsView()
                 Case 2 : RefreshRegistryGrid(visibleDocs)
                 Case 3 : RefreshDirectivesGrid(visibleDocs)
@@ -1060,29 +614,46 @@ Namespace BTA_OSG
                 Case 7 : RefreshPortalQueue()
             End Select
 
-            lblStatusClock.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+            Dim nowClock = DateTime.Now.ToString("yyyy-MM-dd HH:mm")
+            If lblStatusClock.Text <> nowClock Then lblStatusClock.Text = nowClock
         End Sub
+
+        Private Shared Function FormatCountLabel(count As Integer, pluralNoun As String, Optional singularNoun As String = Nothing) As String
+            If String.IsNullOrEmpty(pluralNoun) Then Return ""
+            Dim noun = If(count = 1 AndAlso Not String.IsNullOrEmpty(singularNoun), singularNoun, pluralNoun)
+            Return count.ToString() & " " & noun
+        End Function
 
         ''' <summary>
         ''' Binds a grid, applies its column formatter, switches the empty/populated watermark,
         ''' and (when a noun is given) mirrors the row count into the footer count badge.
-        ''' Assigning a DataSource makes the grid rebuild every column and row, so the rebind
-        ''' is skipped while the view instance is unchanged; the mirror merge keeps a bound
-        ''' view current through its own row events. forceBind re-runs the formatter for grids
-        ''' whose layout is computed from row values (seat staleness).
+        ''' Re-runs the formatter whenever the grid transitions from empty to populated so
+        ''' column widths measured on an empty table are recomputed once rows arrive.
         ''' </summary>
-        Private Sub BindGridWithState(dgv As DataGridView, watermark As Label, dataSource As Object, formatter As Action(Of DataGridView), countNoun As String, Optional emptyMessage As String = Nothing, Optional forceBind As Boolean = False)
-            If forceBind OrElse Not Object.ReferenceEquals(dgv.DataSource, dataSource) Then
-                dgv.DataSource = dataSource
-                formatter(dgv)
+        Private Sub BindGridWithState(dgv As DataGridView, watermark As Label, dataSource As Object, formatter As Action(Of DataGridView), countNoun As String, Optional emptyMessage As String = Nothing, Optional forceBind As Boolean = False, Optional singularNoun As String = Nothing)
+            Dim prevRows As Integer = -1
+            _lastBoundRowCounts.TryGetValue(dgv, prevRows)
+            Dim rebound As Boolean = forceBind OrElse Not Object.ReferenceEquals(dgv.DataSource, dataSource)
+            If rebound OrElse (prevRows = 0 AndAlso dgv.Rows.Count > 0) Then
+                dgv.SuspendLayout()
+                Try
+                    If rebound Then
+                        dgv.DataSource = dataSource
+                    End If
+                    formatter(dgv)
+                Finally
+                    dgv.ResumeLayout()
+                End Try
             End If
+            _lastBoundRowCounts(dgv) = dgv.Rows.Count
+
             If dgv.Rows.Count = 0 Then
                 DataGridStyler.SetEmptyState(dgv, watermark, emptyMessage)
             Else
                 DataGridStyler.SetPopulatedState(dgv, watermark)
             End If
             If countNoun <> "" Then
-                lblStatusCount.Text = dgv.Rows.Count.ToString() & " " & countNoun
+                lblStatusCount.Text = FormatCountLabel(dgv.Rows.Count, countNoun, singularNoun)
             End If
         End Sub
 
@@ -1107,11 +678,15 @@ Namespace BTA_OSG
             lblStatForReview.Text = forReviewCount.ToString()
             lblStatForRevision.Text = forRevisionCount.ToString()
             lblStatVaultStorage.Text = approvedReleasedCount.ToString()
-            BindGridWithState(dgvDashRecent, lblDashWatermark, visibleDocs, AddressOf DataGridStyler.FormatDocumentColumns, "")
+            Dim emptyMsg = If(allDocs.Rows.Count = 0,
+                "No documents registered yet. Click 'New Document' above or open Document Registry to log the first record.",
+                "No documents match the current filter criteria. Press Alt+C to clear filters.")
+            BindGridWithState(dgvDashRecent, lblDashWatermark, visibleDocs, AddressOf DataGridStyler.FormatDocumentColumns, "Documents", emptyMessage:=emptyMsg, singularNoun:="Document")
         End Sub
 
         Private Sub RefreshRegistryGrid(visibleDocs As DataView)
-            BindGridWithState(dgvRegistry, lblRegistryWatermark, visibleDocs, AddressOf DataGridStyler.FormatDocumentColumns, "Documents")
+            BindGridWithState(dgvRegistry, lblRegistryWatermark, visibleDocs, Sub(g) DataGridStyler.FormatDocumentColumns(g, compact:=True), "Documents",
+                              "No documents registered yet. Fill out the form on the left and press Register OSG Document.", singularNoun:="Document")
             LoadRegistrySuggestions()
         End Sub
 
@@ -1141,24 +716,29 @@ Namespace BTA_OSG
                 cmbDirDocs.EndUpdate()
             End Try
             Dim dtDirectives = EmbeddedDB.DataSet.Tables("Directives")
-            BindGridWithState(dgvDirectives, lblDirectivesWatermark, dtDirectives, AddressOf DataGridStyler.FormatDirectiveColumns, "Directives", "No active action directives found. Select a document above and click 'Log Action Directive' to issue an executive directive.")
+            BindGridWithState(dgvDirectives, lblDirectivesWatermark, dtDirectives, AddressOf DataGridStyler.FormatDirectiveColumns, "Directives", "No active action directives found. Select a document above and click 'Log Action Directive' to issue an executive directive.", singularNoun:="Directive")
+            UpdateDirectivesAccessState()
         End Sub
 
         Private Sub RefreshSearchGrid(visibleDocs As DataView)
-            ' While a search query is active the grid is owned by OnSearch; a sync tick
-            ' must not reset what the operator is looking at. Same contract as RefreshAuditGrid.
-            If txtSearchKey IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(txtSearchKey.Text) Then Return
-            BindGridWithState(dgvSearch, lblSearchWatermark, visibleDocs, AddressOf DataGridStyler.FormatDocumentColumns, "Documents")
+            ' When a search query is active, re-run the query against the live store so sync ticks stay current.
+            If txtSearchKey IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(txtSearchKey.Text) Then
+                OnSearch(Nothing, EventArgs.Empty)
+                Return
+            End If
+            BindGridWithState(dgvSearch, lblSearchWatermark, visibleDocs, Sub(g) DataGridStyler.FormatDocumentColumns(g, showStorage:=True), "Documents",
+                              "No documents available to search.", singularNoun:="Document")
         End Sub
 
         Private Sub RefreshAdminGrid()
             Dim dtUsers = EmbeddedDB.DataSet.Tables("Users")
-            BindGridWithState(dgvUsers, lblUsersWatermark, dtUsers, AddressOf DataGridStyler.FormatUserColumns, "Users", "No users registered.")
+            BindGridWithState(dgvUsers, lblUsersWatermark, dtUsers, AddressOf DataGridStyler.FormatUserColumns, "Users", "No users registered.", singularNoun:="User")
             If dgvSeats IsNot Nothing Then
                 Dim dtHeartbeat = EmbeddedDB.DataSet.Tables("Heartbeat")
-                BindGridWithState(dgvSeats, lblSeatsWatermark, dtHeartbeat, AddressOf DataGridStyler.FormatSeatColumns, "Seats",
+                BindGridWithState(dgvSeats, lblSeatsWatermark, dtHeartbeat, AddressOf DataGridStyler.FormatSeatColumns, "",
                                   "No workstation has reported a sync yet. Seats appear here after their first sync; Stale means the seat has been silent past three intervals (offline by design).",
                                   forceBind:=True)
+                lblStatusCount.Text = FormatCountLabel(dtUsers.Rows.Count, "Users", "User") & " | " & FormatCountLabel(dtHeartbeat.Rows.Count, "Seats", "Seat")
             End If
         End Sub
 
@@ -1172,7 +752,7 @@ Namespace BTA_OSG
                 If _auditView Is Nothing Then
                     _auditView = New DataView(EmbeddedDB.DataSet.Tables("AuditTrail")) With {.Sort = "AuditID DESC"}
                 End If
-                BindGridWithState(dgvAudit, lblAuditWatermark, _auditView, AddressOf DataGridStyler.FormatAuditColumns, "Audit Events", "No audit trail events recorded.")
+                BindGridWithState(dgvAudit, lblAuditWatermark, _auditView, AddressOf DataGridStyler.FormatAuditColumns, "Audit Events", "No audit trail events recorded.", singularNoun:="Audit Event")
             End If
         End Sub
 
@@ -1211,10 +791,10 @@ Namespace BTA_OSG
             End If
             If keyData = (Keys.Alt Or Keys.C) Then
                 ' Only claim Alt+C while the active view actually has filters: command keys
-                ' resolve before mnemonics, so an unconditional claim deadens every &C
-                ' control on views without filters (the Portal's Cloudflare Tunnel among them).
+                ' resolve before mnemonics, so an unconditional claim deadens &Clear Form on
+                ' Registry and &Cloudflare Tunnel on Portal Intake.
                 Select Case activeNavIndex
-                    Case 0, 1, 2, 4, 6
+                    Case 0, 1, 4, 6
                         ClearActiveViewFilters()
                         Return True
                 End Select
@@ -1234,11 +814,14 @@ Namespace BTA_OSG
                 Case 0
                     btnDashResetFilters.PerformClick()
                 Case 1
-                    If cmbAnalyticsTimeframe IsNot Nothing Then cmbAnalyticsTimeframe.SelectedIndex = 2
-                    If cmbAnalyticsSection IsNot Nothing Then cmbAnalyticsSection.SelectedIndex = 0
+                    _suppressAnalyticsRefresh = True
+                    Try
+                        If cmbAnalyticsTimeframe IsNot Nothing Then cmbAnalyticsTimeframe.SelectedIndex = 2
+                        If cmbAnalyticsSection IsNot Nothing Then cmbAnalyticsSection.SelectedIndex = 0
+                    Finally
+                        _suppressAnalyticsRefresh = False
+                    End Try
                     RefreshAnalyticsView()
-                Case 2
-                    btnDashResetFilters.PerformClick()
                 Case 4
                     btnClearSearch.PerformClick()
                 Case 6

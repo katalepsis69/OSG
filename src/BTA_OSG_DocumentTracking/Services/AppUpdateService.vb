@@ -5,6 +5,7 @@ Imports System
 Imports System.Diagnostics
 Imports System.Globalization
 Imports System.IO
+Imports System.IO.Compression
 Imports System.Net.Http
 Imports System.Net.Http.Headers
 Imports System.Reflection
@@ -104,17 +105,11 @@ Namespace BTA_OSG
                     Dim localBuildStamp = GetLocalBuildStamp()
                     Dim releaseBuildStamp = ParseBuildStamp(info.ReleaseNotes)
 
-                    ' Locate our executable asset in the release by name: the first .exe on a
-                    ' release must be the app, or a stranger's binary gets installed wholesale.
+                    ' Locate our release asset by name: prefer the unified BTA_OSG*.zip bundle
+                    ' (desktop exe + Resources + portal), falling back to legacy BTA_OSG*.exe assets.
                     Dim downloadUrl As String = ""
                     If root.TryGetProperty("assets", Nothing) Then
-                        For Each asset In root.GetProperty("assets").EnumerateArray()
-                            Dim name = asset.GetProperty("name").GetString()
-                            If name IsNot Nothing AndAlso name.StartsWith("BTA_OSG", StringComparison.OrdinalIgnoreCase) AndAlso name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) Then
-                                downloadUrl = asset.GetProperty("browser_download_url").GetString()
-                                Exit For
-                            End If
-                        Next
+                        downloadUrl = SelectReleaseAssetUrl(root.GetProperty("assets"))
                     End If
                     info.DownloadUrl = downloadUrl
 
@@ -270,6 +265,36 @@ Namespace BTA_OSG
     ''' The build stamp publish-release.ps1 writes into the release body as an HTML comment,
     ''' or MinValue for releases that predate stamping.
     ''' </summary>
+    Friend Function SelectReleaseAssetUrl(assetsElement As JsonElement) As String
+        If assetsElement.ValueKind <> JsonValueKind.Array Then Return ""
+        Dim fallbackExeUrl As String = ""
+        For Each asset In assetsElement.EnumerateArray()
+            Dim nameProp As JsonElement = Nothing
+            Dim urlProp As JsonElement = Nothing
+            If Not asset.TryGetProperty("name", nameProp) OrElse Not asset.TryGetProperty("browser_download_url", urlProp) Then Continue For
+            Dim name = nameProp.GetString()
+            Dim url = urlProp.GetString()
+            If String.IsNullOrWhiteSpace(name) OrElse String.IsNullOrWhiteSpace(url) Then Continue For
+            If name.StartsWith("BTA_OSG", StringComparison.OrdinalIgnoreCase) Then
+                If name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
+                    Return url
+                ElseIf fallbackExeUrl.Length = 0 AndAlso name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) Then
+                    fallbackExeUrl = url
+                End If
+            End If
+        Next
+        Return fallbackExeUrl
+    End Function
+
+    Friend Function IsZipPackageUrl(downloadUrl As String) As Boolean
+        If String.IsNullOrWhiteSpace(downloadUrl) Then Return False
+        Dim parsed As Uri = Nothing
+        If Uri.TryCreate(downloadUrl.Trim(), UriKind.Absolute, parsed) Then
+            Return parsed.AbsolutePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+        End If
+        Return downloadUrl.Trim().EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+    End Function
+
     Friend Function ParseBuildStamp(body As String) As DateTime
         Const marker As String = "<!-- build:"
         If String.IsNullOrEmpty(body) Then Return DateTime.MinValue
@@ -297,21 +322,48 @@ Namespace BTA_OSG
                 End If
 
                 Dim tempDir = Path.Combine(Path.GetTempPath(), "BTA_OSG_Update")
+                If Directory.Exists(tempDir) Then
+                    Try
+                        Directory.Delete(tempDir, True)
+                    Catch
+                    End Try
+                End If
                 Directory.CreateDirectory(tempDir)
-                Dim tempExe = Path.Combine(tempDir, "BTA_OSG_DocumentTracking.exe")
 
-                Await StreamDownloadToAsync(downloadUrl, tempExe, progress, cancelToken)
-                ArmApplyScript(tempDir, tempExe)
+                If IsZipPackageUrl(downloadUrl) Then
+                    Dim tempZip = Path.Combine(tempDir, "BTA_OSG_DocumentTracking.zip")
+                    Dim extractedDir = Path.Combine(tempDir, "extracted")
+
+                    Await StreamDownloadToAsync(downloadUrl, tempZip, progress, cancelToken)
+                    If progress IsNot Nothing Then
+                        progress.Report(New DownloadProgressInfo With {.Percent = 100, .Label = "Extracting package..."})
+                    End If
+                    ZipFile.ExtractToDirectory(tempZip, extractedDir, True)
+
+                    Dim extractedExe = Path.Combine(extractedDir, "BTA_OSG_DocumentTracking.exe")
+                    If Not File.Exists(extractedExe) Then
+                        Throw New InvalidOperationException("Downloaded archive does not contain BTA_OSG_DocumentTracking.exe.")
+                    End If
+
+                    ' Release any running bundled PHP/MySQL/tunnel locks before replacing portal files.
+                    PortalServerManager.StopServer()
+                    ArmApplyScript(tempDir, extractedExe, extractedDir)
+                Else
+                    Dim tempExe = Path.Combine(tempDir, "BTA_OSG_DocumentTracking.exe")
+                    Await StreamDownloadToAsync(downloadUrl, tempExe, progress, cancelToken)
+                    PortalServerManager.StopServer()
+                    ArmApplyScript(tempDir, tempExe, Nothing)
+                End If
 
                 ' The caller exits on the UI thread once it sees True; a worker-thread
                 ' Application.Exit here violated the UI-thread rule for no gain.
                 Return True
             Catch cancelEx As OperationCanceledException
-                ' User-initiated cancel, not a failure: remove the partial temp exe and
+                ' User-initiated cancel, not a failure: remove temporary update files and
                 ' leave the previous build untouched. The caller restores its own UI.
                 Try
-                    Dim tempExePath = Path.Combine(Path.GetTempPath(), "BTA_OSG_Update", "BTA_OSG_DocumentTracking.exe")
-                    If File.Exists(tempExePath) Then File.Delete(tempExePath)
+                    Dim updateRoot = Path.Combine(Path.GetTempPath(), "BTA_OSG_Update")
+                    If Directory.Exists(updateRoot) Then Directory.Delete(updateRoot, True)
                 Catch
                 End Try
                 If progress IsNot Nothing Then
@@ -378,31 +430,16 @@ Namespace BTA_OSG
         End Function
 
         ''' <summary>Writes the swap script (wait for this process to exit, copy the new
-        ''' exe over it, unblock, restart) and launches it. Returning from here means the
-        ''' swap is armed; the caller exits so the script can take over.</summary>
-        Private Sub ArmApplyScript(tempDir As String, tempExe As String)
+        ''' exe and optional Resources/portal package over the install folder while preserving
+        ''' workstation-local configs and MySQL data, unblock, restart) and launches it.</summary>
+        Private Sub ArmApplyScript(tempDir As String, tempExe As String, Optional packageRootDir As String = Nothing)
             Dim currentExe = Environment.ProcessPath
             If String.IsNullOrEmpty(currentExe) Then
                 currentExe = Application.ExecutablePath
             End If
             Dim currentPid = Environment.ProcessId
             Dim scriptPath = Path.Combine(tempDir, "apply_update.cmd")
-            Dim safeCurrentExe = currentExe.Replace("'", "''")
-
-            Dim script = "@echo off" & vbCrLf &
-                         ":wait" & vbCrLf &
-                         $"tasklist /fi ""PID eq {currentPid}"" | findstr ""{currentPid}"" >nul" & vbCrLf &
-                         "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait)" & vbCrLf &
-                         "timeout /t 1 /nobreak >nul" & vbCrLf &
-                         ":copyloop" & vbCrLf &
-                         $"copy /y ""{tempExe}"" ""{currentExe}"" >nul" & vbCrLf &
-                         "if errorlevel 1 (" & vbCrLf &
-                         "    timeout /t 1 /nobreak >nul" & vbCrLf &
-                         "    goto copyloop" & vbCrLf &
-                         ")" & vbCrLf &
-                         $"powershell -NoProfile -Command ""Unblock-File '{safeCurrentExe}'"" >nul 2>&1" & vbCrLf &
-                         $"start """" ""{currentExe}""" & vbCrLf &
-                         "(goto) 2>nul & del ""%~f0"""
+            Dim script = BuildApplyScriptContent(currentExe, currentPid, tempExe, packageRootDir)
 
             File.WriteAllText(scriptPath, script)
 
@@ -413,6 +450,57 @@ Namespace BTA_OSG
                 .UseShellExecute = False
             })
         End Sub
+
+        Friend Function BuildApplyScriptContent(currentExe As String, currentPid As Integer, tempExe As String, Optional packageRootDir As String = Nothing) As String
+            Dim safeCurrentExe = currentExe.Replace("'", "''")
+            Dim appDir = Path.GetDirectoryName(currentExe)
+            Dim lines As New System.Text.StringBuilder()
+            lines.AppendLine("@echo off")
+            lines.AppendLine(":wait")
+            lines.AppendLine($"tasklist /fi ""PID eq {currentPid}"" | findstr ""{currentPid}"" >nul")
+            lines.AppendLine("if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait)")
+            lines.AppendLine("timeout /t 1 /nobreak >nul")
+            lines.AppendLine(":copyloop")
+            lines.AppendLine($"copy /y ""{tempExe}"" ""{currentExe}"" >nul")
+            lines.AppendLine("if errorlevel 1 (")
+            lines.AppendLine("    timeout /t 1 /nobreak >nul")
+            lines.AppendLine("    goto copyloop")
+            lines.AppendLine(")")
+
+            If Not String.IsNullOrWhiteSpace(packageRootDir) AndAlso Not String.IsNullOrWhiteSpace(appDir) Then
+                Dim pkgRes = Path.Combine(packageRootDir, "Resources")
+                Dim dstRes = Path.Combine(appDir, "Resources")
+                lines.AppendLine($"if exist ""{pkgRes}"" (")
+                lines.AppendLine($"    robocopy ""{pkgRes}"" ""{dstRes}"" /E /XF ""appsettings.local.json"" ""*.local.json"" /R:3 /W:1 >nul")
+                lines.AppendLine(")")
+
+                Dim pkgPortal = Path.Combine(packageRootDir, "portal")
+                Dim pkgPortalData = Path.Combine(pkgPortal, "runtime", "data")
+                Dim dstPortal = Path.Combine(appDir, "portal")
+                Dim dstPortalData = Path.Combine(dstPortal, "runtime", "data")
+                Dim dstSecrets = Path.Combine(dstPortal, "config", "secrets.local")
+                lines.AppendLine($"if exist ""{pkgPortal}"" (")
+                lines.AppendLine($"    if exist ""{dstPortalData}"" (")
+                lines.AppendLine($"        if exist ""{dstSecrets}"" (")
+                lines.AppendLine($"            robocopy ""{pkgPortal}"" ""{dstPortal}"" /E /XD ""{pkgPortalData}"" /XF ""secrets.local"" ""*.log"" ""*.pid"" ""*.err"" ""tunnel-url.js"" /R:3 /W:1 >nul")
+                lines.AppendLine("        ) else (")
+                lines.AppendLine($"            robocopy ""{pkgPortal}"" ""{dstPortal}"" /E /XD ""{pkgPortalData}"" /XF ""*.log"" ""*.pid"" ""*.err"" ""tunnel-url.js"" /R:3 /W:1 >nul")
+                lines.AppendLine("        )")
+                lines.AppendLine("    ) else (")
+                lines.AppendLine($"        if exist ""{dstSecrets}"" (")
+                lines.AppendLine($"            robocopy ""{pkgPortal}"" ""{dstPortal}"" /E /XF ""secrets.local"" ""*.log"" ""*.pid"" ""*.err"" ""tunnel-url.js"" /R:3 /W:1 >nul")
+                lines.AppendLine("        ) else (")
+                lines.AppendLine($"            robocopy ""{pkgPortal}"" ""{dstPortal}"" /E /XF ""*.log"" ""*.pid"" ""*.err"" ""tunnel-url.js"" /R:3 /W:1 >nul")
+                lines.AppendLine("        )")
+                lines.AppendLine("    )")
+                lines.AppendLine(")")
+            End If
+
+            lines.AppendLine($"powershell -NoProfile -Command ""Unblock-File '{safeCurrentExe}'"" >nul 2>&1")
+            lines.AppendLine($"start """" ""{currentExe}""")
+            lines.Append("(goto) 2>nul & del ""%~f0""")
+            Return lines.ToString()
+        End Function
 
         Public Async Function CheckAndApplyUpdateAsync(ownerForm As Form, Optional onChecked As Action = Nothing) As Task
             Dim info = Await CheckUpdateInfoAsync().ConfigureAwait(True)

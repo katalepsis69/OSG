@@ -26,12 +26,32 @@ Namespace BTA_OSG
 
         Public Shared Sub EnableDeep(root As Control)
             If root Is Nothing OrElse DoubleBufferedProp Is Nothing Then Return
-            If TypeOf root Is Panel Then
+            If TypeOf root Is Panel OrElse TypeOf root Is ButtonBase OrElse TypeOf root Is Label Then
                 DoubleBufferedProp.SetValue(root, True, Nothing)
             End If
             For Each child As Control In root.Controls
                 EnableDeep(child)
             Next
+        End Sub
+
+        <System.Runtime.InteropServices.DllImport("user32.dll")>
+        Private Shared Function SendMessage(hWnd As IntPtr, msg As Integer, wParam As IntPtr, lParam As IntPtr) As IntPtr
+        End Function
+
+        Private Const WmSetRedraw As Integer = &HB
+
+        ' Freezes Win32 WM_PAINT passes on multi-control container swaps (nav transitions,
+        ' sidebar collapse) so WinForms measures final bounds without flashing intermediate frames.
+        Public Shared Sub BeginUpdate(ctrl As Control)
+            If ctrl Is Nothing OrElse ctrl.IsDisposed OrElse Not ctrl.IsHandleCreated Then Return
+            SendMessage(ctrl.Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero)
+        End Sub
+
+        Public Shared Sub EndUpdate(ctrl As Control)
+            If ctrl Is Nothing OrElse ctrl.IsDisposed OrElse Not ctrl.IsHandleCreated Then Return
+            SendMessage(ctrl.Handle, WmSetRedraw, New IntPtr(1), IntPtr.Zero)
+            ctrl.Invalidate(True)
+            ctrl.Update()
         End Sub
 
         ' GWL_EXSTYLE is a 32-bit value, so user32's non-Ptr exports are correct on x64 too.

@@ -94,5 +94,33 @@ Namespace BTA_OSG.Tests
                 Assert.IsTrue(rtb.SelectionFont.Bold, "Subheader must be bold")
             End Using
         End Sub
+
+        <TestMethod>
+        Public Sub SelectReleaseAssetUrl_PrefersUnifiedZipOverExeFallback()
+            Dim withBoth = "{""assets"":[{""name"":""other.zip"",""browser_download_url"":""https://example.com/other.zip""},{""name"":""BTA_OSG_DocumentTracking.exe"",""browser_download_url"":""https://example.com/app.exe""},{""name"":""BTA_OSG_DocumentTracking-v3.3.zip"",""browser_download_url"":""https://example.com/bundle.zip""}]}"
+            Using doc = System.Text.Json.JsonDocument.Parse(withBoth)
+                Assert.AreEqual("https://example.com/bundle.zip", AppUpdateService.SelectReleaseAssetUrl(doc.RootElement.GetProperty("assets")))
+            End Using
+
+            Dim exeOnly = "{""assets"":[{""name"":""BTA_OSG_DocumentTracking.exe"",""browser_download_url"":""https://example.com/app.exe""}]}"
+            Using doc = System.Text.Json.JsonDocument.Parse(exeOnly)
+                Assert.AreEqual("https://example.com/app.exe", AppUpdateService.SelectReleaseAssetUrl(doc.RootElement.GetProperty("assets")))
+            End Using
+        End Sub
+
+        <TestMethod>
+        Public Sub IsZipPackageUrl_RecognizesZipAssetsWithOrWithoutQuery()
+            Assert.IsTrue(AppUpdateService.IsZipPackageUrl("https://github.com/katalepsis69/OSG/releases/download/v3.3/BTA_OSG_DocumentTracking-v3.3.zip?raw=1"))
+            Assert.IsFalse(AppUpdateService.IsZipPackageUrl("https://github.com/katalepsis69/OSG/releases/download/v3.2/BTA_OSG_DocumentTracking.exe"))
+        End Sub
+
+        <TestMethod>
+        Public Sub BuildApplyScriptContent_WithPackageRoot_UpdatesPortalPreservingExistingSecretsAndData()
+            Dim script = AppUpdateService.BuildApplyScriptContent("C:\Apps\OSG\BTA_OSG_DocumentTracking.exe", 1234, "C:\Temp\extracted\BTA_OSG_DocumentTracking.exe", "C:\Temp\extracted")
+            Assert.IsTrue(script.Contains("robocopy ""C:\Temp\extracted\Resources"" ""C:\Apps\OSG\Resources"""), "Package update must sync Resources.")
+            Assert.IsTrue(script.Contains("robocopy ""C:\Temp\extracted\portal"" ""C:\Apps\OSG\portal"""), "Package update must sync portal.")
+            Assert.IsTrue(script.Contains("if exist ""C:\Apps\OSG\portal\config\secrets.local"""), "Package update must preserve existing workstation secrets.local while allowing fresh install when missing.")
+            Assert.IsTrue(script.Contains("appsettings.local.json"), "Package update must preserve workstation SQL config.")
+        End Sub
     End Class
 End Namespace

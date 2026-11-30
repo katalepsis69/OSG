@@ -22,9 +22,6 @@ Namespace BTA_OSG
         Public Property GoogleDriveUrl As String
         Public Property Remarks As String
         Public Property IsDeleted As Boolean
-        Public Property DeletedByUserID As Integer?
-        Public Property DeletedAtUTC As DateTime?
-        Public Property DeletionReason As String
         Public Property FlowDirection As String = "INCOMING"
         Public Property AssignedSection As String
         Public Property TargetDeadlineUTC As DateTime?

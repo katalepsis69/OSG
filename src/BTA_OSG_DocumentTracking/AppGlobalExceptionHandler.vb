@@ -1,6 +1,7 @@
 Option Explicit On
 Option Strict On
 
+Imports System.Collections.Generic
 Imports System.Windows.Forms
 
 Namespace BTA_OSG
@@ -37,6 +38,30 @@ Namespace BTA_OSG
         ' stack traces to an IOException, so appends are serialized and the file is rotated
         ' before it outgrows disk sanity.
         Private ReadOnly LogLock As New Object()
+
+        ' A suppressed DataError repeats on every repaint of the offending cell; identical
+        ' messages are throttled so a rendering fault cannot churn error.log.
+        Private ReadOnly SilentLogTicks As New Dictionary(Of String, DateTime)()
+
+        ''' <summary>Logs a swallowed-but-real exception to Trace and error.log without any
+        ''' dialog. Used where a failure is deliberately suppressed for the operator.</summary>
+        Friend Sub LogSilent(ex As Exception, context As String)
+            If ex Is Nothing Then Return
+            If Environment.HasShutdownStarted Then Return
+            System.Diagnostics.Trace.TraceError("{0}: {1}", context, ex.Message)
+            Try
+                SyncLock LogLock
+                    Dim nowUtc = DateTime.UtcNow
+                    Dim key As String = context & "|" & ex.GetType().FullName
+                    Dim last As DateTime = Nothing
+                    If SilentLogTicks.TryGetValue(key, last) AndAlso nowUtc.Subtract(last).TotalSeconds < 10 Then Return
+                    SilentLogTicks(key) = nowUtc
+                    System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(LogPath))
+                    System.IO.File.AppendAllText(LogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {context}: {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{Environment.NewLine}")
+                End SyncLock
+            Catch
+            End Try
+        End Sub
 
         Private Function IsAbortedOrCanceledException(ex As Exception) As Boolean
             If ex Is Nothing Then Return False

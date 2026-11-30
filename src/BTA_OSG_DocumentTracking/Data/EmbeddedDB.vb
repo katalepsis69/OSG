@@ -607,7 +607,7 @@ Namespace BTA_OSG
 
                 Dim docId = CInt(r("DocumentID"))
                 AddRoutingLog(docId, origin, dest, assigned, "REGISTERED", "Document registered in OSG System.", isOffline, createdByUserId)
-                AddMovementLog(docId, "INCOMING", String.Format("{0}/{1}/{2}", cab, shelf, box), assigned, "Initial storage assignment.", isOffline, createdByUserId)
+                AddMovementLog(docId, "INCOMING", String.Format("{0}/{1}/{2}", cab, shelf, box), assigned, "Initial storage assignment.", isOffline, createdByUserId, updateLastAction:=False)
                 Return docId
             End SyncLock
         End Function
@@ -633,14 +633,14 @@ Namespace BTA_OSG
                 Dim effectiveSection As String = sectionFilter.Trim()
 
                 If Not isManager AndAlso String.IsNullOrEmpty(effectiveSection) Then
-                    If effectiveDesk.EndsWith("Section", StringComparison.OrdinalIgnoreCase) OrElse effectiveDesk.Equals("Secretariat", StringComparison.OrdinalIgnoreCase) Then
+                    If effectiveDesk.EndsWith("Section", StringComparison.OrdinalIgnoreCase) OrElse effectiveDesk.Equals(SectionNames.Secretariat, StringComparison.OrdinalIgnoreCase) Then
                         effectiveSection = effectiveDesk
                     End If
                 End If
 
                 Dim filters As New List(Of String)()
 
-                If Not String.IsNullOrEmpty(effectiveSection) AndAlso Not effectiveSection.Equals("All Sections", StringComparison.OrdinalIgnoreCase) Then
+                If Not String.IsNullOrEmpty(effectiveSection) AndAlso Not effectiveSection.Equals(SectionNames.All, StringComparison.OrdinalIgnoreCase) Then
                     filters.Add(String.Format("AssignedSection = '{0}'", effectiveSection.Replace("'", "''")))
                 ElseIf Not isManager Then
                     Dim staffName As String = user("FullName").ToString().Replace("'", "''")

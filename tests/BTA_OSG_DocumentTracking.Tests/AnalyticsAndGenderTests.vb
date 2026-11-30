@@ -102,6 +102,39 @@ Namespace BTA_OSG.Tests
             Assert.AreEqual(2, results.SectionStats("Finance Section").TotalAssigned, "section stats aggregate per desk")
             Assert.IsTrue(results.AvgVelocityDays > 0 AndAlso results.AvgVelocityDays <= 90.0, "average document age stays in the capped window")
         End Sub
+
+        <TestMethod>
+        Public Sub SectionAnalytics_SortsDynamicActiveStationFirst_CountsFiled_AndRemovesDuplicateBullets()
+            Dim dt As New DataTable()
+            dt.Columns.Add("DateReceived", GetType(String))
+            dt.Columns.Add("AssignedSection", GetType(String))
+            dt.Columns.Add("CurrentStatus", GetType(String))
+            dt.Columns.Add("DocType", GetType(String))
+            dt.Columns.Add("RequesterGender", GetType(String))
+            dt.Rows.Add(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), "Archived / Filed", "FILED", "COMM", "Male")
+
+            Using main As New FormMainAnalyticsProbe()
+                Dim results = main.ProbeCollectAnalytics(dt, DateTime.MinValue)
+                Assert.AreEqual(1, results.TotalApproved, "FILED documents must count toward TotalApproved / Released")
+                Assert.AreEqual(1, results.SectionStats("Archived / Filed").ApprovedReleased)
+
+                main.ProbeRenderSummary(results)
+                Dim flags = System.Reflection.BindingFlags.Instance Or System.Reflection.BindingFlags.NonPublic
+                Dim dgv = DirectCast(GetType(FormMain).GetField("dgvSectionBreakdown", flags).GetValue(main), System.Windows.Forms.DataGridView)
+                Dim secTable = DirectCast(dgv.DataSource, DataTable)
+                Dim chartItems = DirectCast(GetType(FormMain).GetField("_sectionChartItems", flags).GetValue(main), System.Collections.IList)
+                Dim firstChartItem = chartItems(0)
+                Dim chartFirstSection = CStr(firstChartItem.GetType().GetProperty("SectionName").GetValue(firstChartItem))
+                Dim lblMale = DirectCast(GetType(FormMain).GetField("lblGadMaleCount", flags).GetValue(main), System.Windows.Forms.Label)
+                Dim lblSla = DirectCast(GetType(FormMain).GetField("lblSlaOnTrack", flags).GetValue(main), System.Windows.Forms.Label)
+
+                Assert.AreEqual("Archived / Filed", secTable.Rows(0)("SectionName").ToString(), "Active station must sort to row 0 so the 5-row grid displays it")
+                Assert.AreEqual("Archived / Filed", chartFirstSection, "Active station must sort first in _sectionChartItems so the 5-bar chart paints it")
+                Assert.AreEqual(1, Convert.ToInt32(secTable.Rows(0)("TotalAssigned")))
+                Assert.IsFalse(lblMale.Text.StartsWith("•"), "Legend swatch replaces duplicate bullet prefix on GAD labels")
+                Assert.IsFalse(lblSla.Text.StartsWith("•"), "Legend swatch replaces duplicate bullet prefix on SLA labels")
+            End Using
+        End Sub
     End Class
 
     ''' <summary>
@@ -117,5 +150,12 @@ Namespace BTA_OSG.Tests
         Public Function ProbeCollectAnalytics(dtDocs As DataTable, thresholdDate As DateTime) As AnalyticsSummary
             Return CollectAnalytics(dtDocs, thresholdDate)
         End Function
+
+        Public Sub ProbeRenderSummary(summary As AnalyticsSummary)
+            Dim flags = System.Reflection.BindingFlags.Instance Or System.Reflection.BindingFlags.NonPublic
+            For Each methodName In {"UpdateAnalyticsKpiCards", "PopulateMostRequestedTable", "PopulateSectionBreakdownTable", "UpdateGadDemographics", "UpdateSlaCompliance"}
+                GetType(FormMain).GetMethod(methodName, flags).Invoke(Me, New Object() {summary})
+            Next
+        End Sub
     End Class
 End Namespace

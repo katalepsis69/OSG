@@ -51,7 +51,7 @@ Namespace BTA_OSG
                             .FromStatusID = If(doc IsNot Nothing, doc.StatusID, statusId),
                             .ToStatusID = statusId,
                             .FromOffice = fromSec,
-                            .ToOffice = "Office of the Secretary-General",
+                            .ToOffice = SectionNames.SGOffice,
                             .RoutingRemarks = "Resubmitted: " & notes,
                             .RoutedByUserID = resubmittedByUserId,
                             .RoutedAtUTC = DateTime.UtcNow
@@ -85,13 +85,13 @@ Namespace BTA_OSG
             Using conn = _docRepo.ConnectionFactory.CreateConnection()
                 Using trans = conn.BeginTransaction()
                     Try
-                        ApplyGuardedState(trans, docId, expectedFromStatusId, statusId, "Records Section", Nothing, "Approved by Secretary-General: " & notes, approvedByUserId)
+                        ApplyGuardedState(trans, docId, expectedFromStatusId, statusId, SectionNames.Records, Nothing, "Approved by Secretary-General: " & notes, approvedByUserId)
                         Dim routingLog As New RoutingLog With {
                             .DocumentID = docId,
                             .FromStatusID = If(doc IsNot Nothing, doc.StatusID, statusId),
                             .ToStatusID = statusId,
-                            .FromOffice = "Office of the Secretary-General",
-                            .ToOffice = "Records Section",
+                            .FromOffice = SectionNames.SGOffice,
+                            .ToOffice = SectionNames.Records,
                             .RoutingRemarks = "Approved: " & notes,
                             .RoutedByUserID = approvedByUserId,
                             .RoutedAtUTC = DateTime.UtcNow
@@ -127,7 +127,7 @@ Namespace BTA_OSG
                             .DocumentID = docId,
                             .FromStatusID = If(doc IsNot Nothing, doc.StatusID, statusId),
                             .ToStatusID = statusId,
-                            .FromOffice = "Records Section",
+                            .FromOffice = SectionNames.Records,
                             .ToOffice = If(doc IsNot Nothing AndAlso Not String.IsNullOrEmpty(doc.DestinationOffice), doc.DestinationOffice, "Destination Office"),
                             .RoutingRemarks = "Released: " & notes,
                             .RoutedByUserID = releasedByUserId,
@@ -180,9 +180,9 @@ Namespace BTA_OSG
         Private Sub NotifyPortalStatus(docId As Integer, statusCode As String)
             If _portalBridge Is Nothing Then Return
             Try
-                Dim extCn = DocumentService.ResolveExternalControlNumber(_docRepo, docId)
-                If Not String.IsNullOrWhiteSpace(extCn) Then
-                    DocumentService.PushPortalStatusSafe(extCn, statusCode, _portalBridge)
+                Dim target = DocumentService.ResolvePortalNotificationTarget(_docRepo, docId)
+                If Not String.IsNullOrWhiteSpace(target.ExternalControlNumber) Then
+                    DocumentService.PushPortalStatusSafe(target.ExternalControlNumber, statusCode, _portalBridge, target.ReleaseUrl)
                 End If
             Catch ex As Exception
                 ' Resilient isolation

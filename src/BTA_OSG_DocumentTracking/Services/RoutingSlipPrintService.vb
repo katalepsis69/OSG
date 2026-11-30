@@ -27,22 +27,15 @@ Namespace BTA_OSG
             End If
 
             Dim service As New RoutingSlipPrintService(doc, routingLogs, directives)
-            Using printDoc As New PrintDocument()
-                printDoc.DocumentName = "RoutingSlip_" & doc.DocCode
-                ConfigurePage(printDoc)
-                AddHandler printDoc.PrintPage, AddressOf service.OnPrintPage
-
-                ' The stock PrintPreviewDialog leaves its toolbar and preview pane inert on the
-                ' office workstations (no print, zoom, or scroll input gets through), so the slip
-                ' previews in our own form where every control is wired here.
-                Using preview As New RoutingSlipPreviewForm(printDoc)
-                    preview.Text = "Official Routing Slip Preview: " & doc.DocCode
-                    If owner IsNot Nothing Then
-                        preview.ShowDialog(owner)
-                    Else
-                        preview.ShowDialog()
-                    End If
-                End Using
+            ' Custom A4 canvas avoids WinForms PrintPreviewControl, which crashes with
+            ' InvalidPrinterException on workstations without an installed printer.
+            Using preview As New RoutingSlipPreviewForm(service, doc.DocCode)
+                preview.Text = "Official Routing Slip Preview: " & doc.DocCode
+                If owner IsNot Nothing Then
+                    preview.ShowDialog(owner)
+                Else
+                    preview.ShowDialog()
+                End If
             End Using
         End Sub
 
@@ -55,7 +48,22 @@ Namespace BTA_OSG
             printDoc.DefaultPageSettings.Landscape = False
         End Sub
 
-        Private Sub OnPrintPage(sender As Object, e As PrintPageEventArgs)
+        Friend Function RenderPreviewBitmap(Optional dpiScale As Single = 1.5F) As Bitmap
+            Dim widthPx = CInt(Math.Round(827.0F * dpiScale))
+            Dim heightPx = CInt(Math.Round(1169.0F * dpiScale))
+            Dim bmp As New Bitmap(widthPx, heightPx, Drawing.Imaging.PixelFormat.Format32bppArgb)
+            Using g As Graphics = Graphics.FromImage(bmp)
+                g.Clear(Color.White)
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                g.TextRenderingHint = Drawing.Text.TextRenderingHint.ClearTypeGridFit
+                g.ScaleTransform(dpiScale, dpiScale)
+                Dim bounds As New RectangleF(40.0F, 40.0F, 747.0F, 1089.0F)
+                DrawSlipPage(g, bounds)
+            End Using
+            Return bmp
+        End Function
+
+        Friend Sub OnPrintPage(sender As Object, e As PrintPageEventArgs)
             Dim g = e.Graphics
             g.SmoothingMode = SmoothingMode.AntiAlias
             g.TextRenderingHint = Drawing.Text.TextRenderingHint.ClearTypeGridFit
@@ -67,35 +75,39 @@ Namespace BTA_OSG
             g.ScaleTransform(fitScale, fitScale)
             Try
                 Dim bounds As New RectangleF(realBounds.Left, realBounds.Top, designWidth, realBounds.Height / fitScale)
-                Dim currentY As Single = bounds.Top
-
-                Using fontHeaderSmall As New Font("Segoe UI", 9.0F, FontStyle.Regular),
-                      fontHeaderMain As New Font("Segoe UI", 12.0F, FontStyle.Bold),
-                      fontHeaderDoc As New Font("Segoe UI", 14.0F, FontStyle.Bold),
-                      fontSectionTitle As New Font("Segoe UI", 9.5F, FontStyle.Bold),
-                      fontBold As New Font("Segoe UI", 8.5F, FontStyle.Bold),
-                      fontRegular As New Font("Segoe UI", 8.5F, FontStyle.Regular),
-                      fontSmall As New Font("Segoe UI", 7.5F, FontStyle.Regular),
-                      penBorder As New Pen(Color.FromArgb(40, 50, 65), 1.0F),
-                      penThick As New Pen(Color.FromArgb(20, 30, 45), 2.0F),
-                      penDotted As New Pen(Color.FromArgb(160, 170, 180), 1.0F) With {.DashStyle = DashStyle.Dot},
-                      brushText As New SolidBrush(Color.FromArgb(20, 25, 35)),
-                      brushHeaderBg As New SolidBrush(Color.FromArgb(240, 244, 248)),
-                      brushCurrentBg As New SolidBrush(Color.FromArgb(232, 244, 253)),
-                      brushAccent As New SolidBrush(Color.FromArgb(13, 71, 161)),
-                      sfCenter As New StringFormat With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
-                      sfLeft As New StringFormat With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Center}
-
-                    DrawOfficialHeader(g, bounds, currentY, fontHeaderSmall, fontBold, fontHeaderDoc, brushText, penThick, sfCenter)
-                    DrawMetadataBox(g, bounds, currentY, fontBold, fontHeaderMain, fontRegular, brushText, brushHeaderBg, penBorder)
-                    DrawMilestoneRoadmap(g, bounds, currentY, fontSectionTitle, fontBold, fontRegular, fontSmall, brushText, brushHeaderBg, brushCurrentBg, brushAccent, penBorder, penDotted, sfCenter, sfLeft)
-                    DrawDirectivesAndPunchlist(g, bounds, currentY, fontSectionTitle, fontRegular, brushText, penBorder)
-                    DrawHandlingNotice(g, bounds, currentY, fontSmall, brushText, brushHeaderBg, penBorder)
-                End Using
+                DrawSlipPage(g, bounds)
             Finally
                 g.Restore(pageState)
             End Try
             e.HasMorePages = False
+        End Sub
+
+        Private Sub DrawSlipPage(g As Graphics, bounds As RectangleF)
+            Dim currentY As Single = bounds.Top
+
+            Using fontHeaderSmall As New Font("Segoe UI", 9.0F, FontStyle.Regular),
+                  fontHeaderMain As New Font("Segoe UI", 12.0F, FontStyle.Bold),
+                  fontHeaderDoc As New Font("Segoe UI", 14.0F, FontStyle.Bold),
+                  fontSectionTitle As New Font("Segoe UI", 9.5F, FontStyle.Bold),
+                  fontBold As New Font("Segoe UI", 8.5F, FontStyle.Bold),
+                  fontRegular As New Font("Segoe UI", 8.5F, FontStyle.Regular),
+                  fontSmall As New Font("Segoe UI", 7.5F, FontStyle.Regular),
+                  penBorder As New Pen(Color.FromArgb(40, 50, 65), 1.0F),
+                  penThick As New Pen(Color.FromArgb(20, 30, 45), 2.0F),
+                  penDotted As New Pen(Color.FromArgb(160, 170, 180), 1.0F) With {.DashStyle = DashStyle.Dot},
+                  brushText As New SolidBrush(Color.FromArgb(20, 25, 35)),
+                  brushHeaderBg As New SolidBrush(Color.FromArgb(240, 244, 248)),
+                  brushCurrentBg As New SolidBrush(Color.FromArgb(232, 244, 253)),
+                  brushAccent As New SolidBrush(Color.FromArgb(13, 71, 161)),
+                  sfCenter As New StringFormat With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
+                  sfLeft As New StringFormat With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Center}
+
+                DrawOfficialHeader(g, bounds, currentY, fontHeaderSmall, fontBold, fontHeaderDoc, brushText, penThick, sfCenter)
+                DrawMetadataBox(g, bounds, currentY, fontBold, fontHeaderMain, fontRegular, brushText, brushHeaderBg, penBorder)
+                DrawMilestoneRoadmap(g, bounds, currentY, fontSectionTitle, fontBold, fontRegular, fontSmall, brushText, brushHeaderBg, brushCurrentBg, brushAccent, penBorder, penDotted, sfCenter, sfLeft)
+                DrawDirectivesAndPunchlist(g, bounds, currentY, fontSectionTitle, fontRegular, brushText, penBorder)
+                DrawHandlingNotice(g, bounds, currentY, fontSmall, brushText, brushHeaderBg, penBorder)
+            End Using
         End Sub
 
         Private Sub DrawOfficialHeader(g As Graphics, bounds As RectangleF, ByRef currentY As Single, fontSmall As Font, fontBold As Font, fontDoc As Font, brushText As Brush, penThick As Pen, sfCenter As StringFormat)
@@ -318,20 +330,25 @@ Namespace BTA_OSG
         End Function
     End Class
 
-    ' Replacement for the stock PrintPreviewDialog, whose toolbar and preview pane ignore
-    ' input on the office workstations. Every control here is wired in this file: zoom
-    ' buttons and Ctrl+wheel change the magnification, Print opens the system print dialog,
-    ' Escape closes, and the whole page is always visible so no scrolling is needed.
+    ' Self-contained A4 slip previewer: renders directly via GDI+ without requiring Windows
+    ' Print Spooler or an installed printer (preventing InvalidPrinterException crashes).
     Friend Class RoutingSlipPreviewForm
         Inherits Form
 
-        Private ReadOnly _printDoc As PrintDocument
-        Private ReadOnly _preview As PrintPreviewControl
+        Private ReadOnly _service As RoutingSlipPrintService
+        Private ReadOnly _docCode As String
+        Private ReadOnly _pageBmp As Bitmap
+        Private ReadOnly _scrollHost As Panel
+        Private ReadOnly _pageSurface As SlipPageCanvas
         Private ReadOnly _lblZoom As Label
         Private ReadOnly _lblPrintStatus As Label
+        Private _fitWidthMode As Boolean = True
+        Private _zoom As Double = 1.0
 
-        Public Sub New(printDoc As PrintDocument)
-            _printDoc = printDoc
+        Public Sub New(service As RoutingSlipPrintService, docCode As String)
+            _service = service
+            _docCode = If(docCode, "SLIP")
+            _pageBmp = service.RenderPreviewBitmap(1.5F)
 
             AppAssets.ApplyFormIcon(Me)
             Me.Font = CivicCalmTheme.FontBody
@@ -351,8 +368,8 @@ Namespace BTA_OSG
                 .Padding = New Padding(10, 8, 10, 8)
             }
 
-            Dim btnZoomOut As New ToolbarButton("Zoom &Out")
-            AddHandler btnZoomOut.Click, Sub() ApplyZoom(_preview.Zoom - 0.25)
+            Dim btnZoomOut = CivicCalmTheme.CreateIconButton("Zoom &Out", Nothing, 14, minHeight:=30, margin:=New Padding(0, 2, 6, 2))
+            AddHandler btnZoomOut.Click, Sub() ApplyZoom(_zoom - 0.25)
             flwToolbar.Controls.Add(btnZoomOut)
 
             _lblZoom = New Label With {
@@ -364,34 +381,28 @@ Namespace BTA_OSG
             }
             flwToolbar.Controls.Add(_lblZoom)
 
-            Dim btnZoomIn As New ToolbarButton("Zoom &In")
-            AddHandler btnZoomIn.Click, Sub() ApplyZoom(_preview.Zoom + 0.25)
+            Dim btnZoomIn = CivicCalmTheme.CreateIconButton("Zoom &In", Nothing, 14, minHeight:=30, margin:=New Padding(0, 2, 6, 2))
+            AddHandler btnZoomIn.Click, Sub() ApplyZoom(_zoom + 0.25)
             flwToolbar.Controls.Add(btnZoomIn)
 
-            Dim btnFit As New ToolbarButton("&Fit Width")
+            Dim btnFit = CivicCalmTheme.CreateIconButton("&Fit Width", Nothing, 14, minHeight:=30, margin:=New Padding(0, 2, 12, 2))
             AddHandler btnFit.Click, Sub() ApplyFitWidth()
             flwToolbar.Controls.Add(btnFit)
 
-            Dim btnPrint As New Button With {
-                .Text = "&Print",
-                .Size = New Size(110, 30),
-                .BackColor = CivicCalmTheme.ColorPrimary,
-                .ForeColor = Color.White,
-                .FlatStyle = FlatStyle.Flat,
-                .Font = CivicCalmTheme.FontFieldLabel,
-                .Cursor = Cursors.Hand,
-                .Margin = New Padding(16, 2, 6, 2)
-            }
-            btnPrint.FlatAppearance.BorderSize = 0
+            Dim btnPrint = CivicCalmTheme.CreateIconButton("&Print", "printer", 14, backColor:=CivicCalmTheme.ColorPrimary, minHeight:=30, margin:=New Padding(4, 2, 6, 2))
             AddHandler btnPrint.Click, AddressOf OnPrintClicked
             flwToolbar.Controls.Add(btnPrint)
 
-            Dim btnClose As New ToolbarButton("C&lose")
+            Dim btnSaveImg = CivicCalmTheme.CreateIconButton("&Save Image...", "floppy-disk", 14, minHeight:=30, margin:=New Padding(0, 2, 6, 2))
+            AddHandler btnSaveImg.Click, AddressOf OnSaveImageClicked
+            flwToolbar.Controls.Add(btnSaveImg)
+
+            Dim btnClose = CivicCalmTheme.CreateIconButton("C&lose", "x", 14, minHeight:=30, margin:=New Padding(0, 2, 6, 2))
             AddHandler btnClose.Click, Sub() Me.Close()
             flwToolbar.Controls.Add(btnClose)
 
             _lblPrintStatus = New Label With {
-                .Text = "",
+                .Text = If(Not HasAvailablePrinter(), "No printer installed (Save Image available)", ""),
                 .AutoSize = True,
                 .Font = CivicCalmTheme.FontMicrocopy,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
@@ -399,84 +410,150 @@ Namespace BTA_OSG
             }
             flwToolbar.Controls.Add(_lblPrintStatus)
 
-            _preview = New PrintPreviewControl With {
+            _scrollHost = New Panel With {
                 .Dock = DockStyle.Fill,
-                .Document = _printDoc,
-                .AutoZoom = True,
-                .BackColor = CivicCalmTheme.ColorWell
+                .AutoScroll = True,
+                .BackColor = CivicCalmTheme.ColorWell,
+                .Padding = New Padding(20)
             }
-            AddHandler _preview.MouseWheel, AddressOf OnPreviewWheel
+            _pageSurface = New SlipPageCanvas(_pageBmp)
+            _scrollHost.Controls.Add(_pageSurface)
+            AddHandler _scrollHost.Resize, Sub() LayoutPageCanvas()
+            AddHandler _scrollHost.MouseWheel, AddressOf OnPreviewWheel
+            AddHandler _pageSurface.MouseWheel, AddressOf OnPreviewWheel
 
-            Me.Controls.Add(_preview)
+            Me.Controls.Add(_scrollHost)
             Me.Controls.Add(flwToolbar)
             Me.CancelButton = btnClose
+            UiBuffering.EnableDeep(Me)
+            LayoutPageCanvas()
 
             AddHandler Me.KeyDown, Sub(s As Object, e As KeyEventArgs)
                                        If e.Control AndAlso e.KeyCode = Keys.P Then
                                            OnPrintClicked(Me, EventArgs.Empty)
                                            e.Handled = True
                                        ElseIf e.KeyCode = Keys.Oemplus OrElse e.KeyCode = Keys.Add Then
-                                           ApplyZoom(_preview.Zoom + 0.25)
+                                           ApplyZoom(_zoom + 0.25)
                                            e.Handled = True
                                        ElseIf e.KeyCode = Keys.OemMinus OrElse e.KeyCode = Keys.Subtract Then
-                                           ApplyZoom(_preview.Zoom - 0.25)
+                                           ApplyZoom(_zoom - 0.25)
                                            e.Handled = True
                                        End If
                                    End Sub
         End Sub
 
-        Private NotInheritable Class ToolbarButton
-            Inherits Button
+        Protected Overrides Sub Dispose(disposing As Boolean)
+            If disposing Then
+                _pageBmp?.Dispose()
+            End If
+            MyBase.Dispose(disposing)
+        End Sub
 
-            Public Sub New(text As String)
-                Text = text
-                Size = New Size(96, 30)
-                BackColor = CivicCalmTheme.ColorWell
-                ForeColor = CivicCalmTheme.ColorInk
-                FlatStyle = FlatStyle.Flat
-                Font = CivicCalmTheme.FontFieldLabel
-                Cursor = Cursors.Hand
-                Margin = New Padding(0, 2, 6, 2)
-                FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
+        Private NotInheritable Class SlipPageCanvas
+            Inherits Control
+
+            Private ReadOnly _bmp As Bitmap
+
+            Public Sub New(bmp As Bitmap)
+                _bmp = bmp
+                SetStyle(ControlStyles.OptimizedDoubleBuffer Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.UserPaint, True)
+                BackColor = Color.White
+            End Sub
+
+            Protected Overrides Sub OnPaint(e As PaintEventArgs)
+                MyBase.OnPaint(e)
+                Dim g = e.Graphics
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic
+                g.DrawImage(_bmp, New Rectangle(0, 0, Width, Height))
+                Using p As New Pen(CivicCalmTheme.ColorBorder, 1.0F)
+                    g.DrawRectangle(p, 0, 0, Width - 1, Height - 1)
+                End Using
             End Sub
         End Class
 
-        ' Ctrl+wheel zooms where the cursor is; the app-wide WheelScroller keeps handling plain
-        ' wheel events, which page through the (single-page) slip without effect.
+        Private Sub LayoutPageCanvas()
+            If _scrollHost Is Nothing OrElse _pageSurface Is Nothing Then Return
+            Dim availW = Math.Max(320, _scrollHost.ClientSize.Width - 48)
+            If _fitWidthMode Then
+                _zoom = Math.Min(1.5, CDbl(availW) / 827.0)
+            End If
+            Dim w = CInt(Math.Round(827.0 * _zoom))
+            Dim h = CInt(Math.Round(1169.0 * _zoom))
+            _pageSurface.Size = New Size(w, h)
+            Dim x = Math.Max(20, (_scrollHost.ClientSize.Width - w) \ 2)
+            _pageSurface.Location = New Point(x, 20)
+            _pageSurface.Invalidate()
+        End Sub
+
         Private Sub OnPreviewWheel(sender As Object, e As MouseEventArgs)
             If (ModifierKeys And Keys.Control) = Keys.None Then Return
             Dim notches As Integer = Math.Max(1, Math.Abs(e.Delta) \ 120)
-            ApplyZoom(_preview.Zoom + (CDbl(Math.Sign(e.Delta)) * CDbl(notches) * 0.25))
+            ApplyZoom(_zoom + (CDbl(Math.Sign(e.Delta)) * CDbl(notches) * 0.25))
         End Sub
 
         Private Sub ApplyZoom(value As Double)
-            _preview.AutoZoom = False
-            _preview.Zoom = Math.Max(0.25, Math.Min(4.0, value))
-            _lblZoom.Text = CInt(_preview.Zoom * 100).ToString() & "%"
+            _fitWidthMode = False
+            _zoom = Math.Max(0.25, Math.Min(2.5, value))
+            _lblZoom.Text = CInt(Math.Round(_zoom * 100)).ToString() & "%"
+            LayoutPageCanvas()
         End Sub
 
         Private Sub ApplyFitWidth()
-            _preview.AutoZoom = True
+            _fitWidthMode = True
             _lblZoom.Text = "Fit Width"
+            LayoutPageCanvas()
         End Sub
 
-        Private Sub OnPrintClicked(sender As Object, e As EventArgs)
-            Using printDlg As New PrintDialog()
-                printDlg.Document = _printDoc
-                printDlg.UseEXDialog = True
-                If printDlg.ShowDialog(Me) <> DialogResult.OK Then Return
-                ' Applied after the dialog: assigning PrinterSettings rebuilds
-                ' DefaultPageSettings from the chosen device's devmode and discards
-                ' anything set beforehand.
-                RoutingSlipPrintService.ConfigurePage(_printDoc)
-                Try
-                    _printDoc.Print()
-                    _lblPrintStatus.Text = "Slip sent to " & printDlg.PrinterSettings.PrinterName & "."
-                Catch ex As Exception
-                    _lblPrintStatus.Text = ""
-                    MessageBox.Show("Printing failed: " & ex.Message, "Print Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
-                End Try
+        Private Sub OnSaveImageClicked(sender As Object, e As EventArgs)
+            Using sfd As New SaveFileDialog() With {
+                .Title = "Save Routing Slip Image",
+                .Filter = "PNG Image (*.png)|*.png",
+                .FileName = "RoutingSlip_" & _docCode & ".png"
+            }
+                If sfd.ShowDialog(Me) <> DialogResult.OK Then Return
+                _pageBmp.Save(sfd.FileName, Drawing.Imaging.ImageFormat.Png)
+                _lblPrintStatus.Text = "Saved slip image: " & IO.Path.GetFileName(sfd.FileName)
             End Using
+        End Sub
+
+        Private Shared Function HasAvailablePrinter() As Boolean
+            Try
+                Return PrinterSettings.InstalledPrinters.Count > 0
+            Catch
+                ' Spooler disabled / RPC unavailable should never crash preview or print checks.
+                Return False
+            End Try
+        End Function
+
+        Private Sub OnPrintClicked(sender As Object, e As EventArgs)
+            If Not HasAvailablePrinter() Then
+                _lblPrintStatus.Text = "No printer installed; use Save Image instead."
+                MessageBox.Show("No printers are installed on this workstation (or print spooler is unavailable). Use 'Save Image...' to export the routing slip, or enable Microsoft Print to PDF.", "No Printer Found", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Return
+            End If
+
+            Try
+                Using printDoc As New PrintDocument() With {.DocumentName = "RoutingSlip_" & _docCode}
+                    RoutingSlipPrintService.ConfigurePage(printDoc)
+                    AddHandler printDoc.PrintPage, AddressOf _service.OnPrintPage
+
+                    Using printDlg As New PrintDialog() With {
+                        .Document = printDoc,
+                        .UseEXDialog = True
+                    }
+                        If printDlg.ShowDialog(Me) <> DialogResult.OK Then Return
+                        RoutingSlipPrintService.ConfigurePage(printDoc)
+                        printDoc.Print()
+                        _lblPrintStatus.Text = "Slip sent to " & printDlg.PrinterSettings.PrinterName & "."
+                    End Using
+                End Using
+            Catch ex As InvalidPrinterException
+                _lblPrintStatus.Text = "No valid printer available; use Save Image instead."
+                MessageBox.Show("No valid printer is configured on this workstation (" & ex.Message & ").", "No Printer Available", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Catch ex As Exception
+                _lblPrintStatus.Text = ""
+                MessageBox.Show("Printing failed: " & ex.Message, "Print Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            End Try
         End Sub
     End Class
 End Namespace

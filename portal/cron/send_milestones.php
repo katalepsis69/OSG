@@ -32,6 +32,7 @@ try {
             pm.notification_attempts,
             d.control_number,
             d.document_title,
+            d.release_url,
             r.full_name,
             r.email
          FROM public_milestones pm
@@ -61,9 +62,19 @@ try {
         $email = (string)$item['email'];
         $title = (string)$item['document_title'];
         $time = (string)$item['milestone_time'];
+        $releaseUrl = trim((string)($item['release_url'] ?? ''));
         $milestoneId = (int)$item['milestone_id'];
 
         $trackUrl = $trackBase . '/track.php?cn=' . urlencode($controlNumber);
+        $releaseSectionHtml = '';
+        if ($releaseUrl !== '' && in_array($status, ['Approved', 'Ready for Release'], true) && str_starts_with(strtolower($releaseUrl), 'https://')) {
+            $releaseSectionHtml = '
+                <p style="margin: 16px 0; text-align: center;">
+                    <a href="' . htmlspecialchars($releaseUrl, ENT_QUOTES, 'UTF-8') . '" style="display: inline-block; background-color: #146a3d; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 4px; font-weight: bold;">
+                        View Official Digital Release Copy
+                    </a>
+                </p>';
+        }
 
         $subject = 'Status Update: ' . $controlNumber . ' is now ' . $status . ' - BTA OSG';
         $html = '
@@ -94,7 +105,7 @@ try {
                     <a href="' . htmlspecialchars($trackUrl, ENT_QUOTES, 'UTF-8') . '" style="display: inline-block; background-color: #0f2a4a; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 4px; font-weight: bold;">
                         View Full Milestone Timeline
                     </a>
-                </p>
+                </p>' . $releaseSectionHtml . '
                 <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
                 <p style="font-size: 0.8125rem; color: #94a3b8;">This is an automated notification from the BTA OSG Public Document Portal.</p>
             </div>

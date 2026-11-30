@@ -4,6 +4,7 @@ Option Strict On
 Imports System
 Imports System.Collections.Generic
 Imports System.Data
+Imports Microsoft.Data.SqlClient
 
 Namespace BTA_OSG
     ''' <summary>
@@ -59,7 +60,7 @@ Namespace BTA_OSG
 
             ' Offline, or the SQL write failed: the cache owns the row, as before.
             EmbeddedDB.AddDocument(code, docType, title, origin, dest, cab, shelf, box, gDriveUrl, initialStatus, assignedStaff, flowDir, assignedSec, deadline, punchlist, lastAction, externalControlNumber, isOffline:=True, createdByUserId:=registeredByUserId)
-            EmbeddedDB.LogAudit(registeredByName, String.Format("Registered New OSG Document [{0}] : {1} (Auto-routed to {2})", code, title, assignedSec), isOffline:=True, userId:=registeredByUserId)
+            EmbeddedDB.LogAudit(registeredByName, String.Format("Registered New OSG Document [{0}] : {1} (Auto-routed to {2})", code, title, assignedSec), isOffline:=True, userId:=registeredByUserId, actionType:="DOCUMENT_REGISTERED")
             Return code
         End Function
 
@@ -325,15 +326,15 @@ Namespace BTA_OSG
 
         Public Sub RouteDocument(docId As Integer, fromOffice As String, toOffice As String, action As String, remarks As String, routedByName As String, routedByUserId As Integer)
             If IsDatabaseConnected AndAlso AppStartup.RoutingService IsNot Nothing Then
-                ' Status update and custody log are one fact: a crash between them must not
+                ' Status update and custody log are one fact: a crash between them must
                 ' leave a moved document with no routing entry, so both join one transaction.
                 If TryRunSql("RouteDocument", Sub() WriteRouteTransaction(docId, fromOffice, toOffice, action, remarks, routedByUserId)) Then
                     PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
                     Return
                 End If
             End If
-            EmbeddedDB.AddRoutingLog(docId, fromOffice, toOffice, routedByName, action, remarks)
-            EmbeddedDB.LogAudit(routedByName, String.Format("Routed Doc #{0} from {1} to {2}: {3}", docId, fromOffice, toOffice, action))
+            EmbeddedDB.AddRoutingLog(docId, fromOffice, toOffice, routedByName, action, remarks, isOffline:=True, routedByUserId:=routedByUserId)
+            EmbeddedDB.LogAudit(routedByName, String.Format("Routed Doc #{0} from {1} to {2}: {3}", docId, fromOffice, toOffice, action), isOffline:=True, userId:=routedByUserId, actionType:="ROUTE_LOGGED")
         End Sub
 
         Public Sub ApplyDirective(docId As Integer, directiveText As String, assignedTo As String, notes As String, staffName As String, staffUserId As Integer)
@@ -353,9 +354,24 @@ Namespace BTA_OSG
                     Return
                 End If
             End If
-            EmbeddedDB.AddDirective(docId, directiveText, assignedTo, notes, staffName, directiveCode:=DirectiveCodeFor(directiveText))
-            EmbeddedDB.LogAudit(staffName, String.Format("Applied SG Directive [{0}] to Doc ID #{1}", directiveText, docId))
+            EmbeddedDB.AddDirective(docId, directiveText, assignedTo, notes, staffName, isOffline:=True, issuedByUserId:=staffUserId, directiveCode:=DirectiveCodeFor(directiveText))
+            EmbeddedDB.LogAudit(staffName, String.Format("Applied SG Directive [{0}] to Doc ID #{1}", directiveText, docId), isOffline:=True, userId:=staffUserId, actionType:="DIRECTIVE_ADDED")
         End Sub
+
+        ''' <summary>
+        ''' UI directive names are one fact: the combo lists them, DirectiveCodeFor maps
+        ''' them to seeded tbl_DirectiveTypes codes (db/scripts/007), and the offline
+        ''' transitions match them. Every consumer derives from these constants.
+        ''' </summary>
+        Public Const DirectiveNameImmediate As String = "For Immediate Action"
+        Public Const DirectiveNameReferCommittee As String = "Referred to Committee on Rules"
+        Public Const DirectiveNameForwardSpeaker As String = "Forwarded for Speaker Signature"
+        Public Const DirectiveNameAdminReview As String = "Under OSG Administrative Review"
+        Public Const DirectiveNameApproveArchive As String = "Approved & Archived"
+
+        Public Shared ReadOnly DirectiveDisplayNames As String() = {
+            DirectiveNameImmediate, DirectiveNameReferCommittee, DirectiveNameForwardSpeaker,
+            DirectiveNameAdminReview, DirectiveNameApproveArchive}
 
         ''' <summary>
         ''' UI directive name to seeded tbl_DirectiveTypes.DirectiveCode (db/scripts/007).
@@ -363,10 +379,10 @@ Namespace BTA_OSG
         ''' </summary>
         Public Shared Function DirectiveCodeFor(directiveName As String) As String
             Select Case If(directiveName, "").Trim()
-                Case "Referred to Committee on Rules", "Referred to Committee" : Return "REFER_COMMITTEE"
-                Case "Forwarded for Speaker Signature" : Return "FORWARD_SPEAKER"
-                Case "Under OSG Administrative Review" : Return "ADMIN_REVIEW"
-                Case "Approved & Archived" : Return "APPROVE_ARCHIVE"
+                Case DirectiveNameReferCommittee, "Referred to Committee" : Return "REFER_COMMITTEE"
+                Case DirectiveNameForwardSpeaker : Return "FORWARD_SPEAKER"
+                Case DirectiveNameAdminReview : Return "ADMIN_REVIEW"
+                Case DirectiveNameApproveArchive : Return "APPROVE_ARCHIVE"
                 Case Else : Return "IMMEDIATE_ACTION"
             End Select
         End Function
@@ -387,8 +403,8 @@ Namespace BTA_OSG
                     Return
                 End If
             End If
-            EmbeddedDB.AddMovementLog(docId, fromLoc, toLoc, movedByName, reason)
-            EmbeddedDB.LogAudit(movedByName, String.Format("Transferred Doc #{0} storage location from {1} to {2}", docId, fromLoc, toLoc))
+            EmbeddedDB.AddMovementLog(docId, fromLoc, toLoc, movedByName, reason, isOffline:=True, movedByUserId:=movedByUserId)
+            EmbeddedDB.LogAudit(movedByName, String.Format("Transferred Doc #{0} storage location from {1} to {2}", docId, fromLoc, toLoc), isOffline:=True, userId:=movedByUserId, actionType:="STORAGE_MOVED")
         End Sub
 
         ''' <summary>The connected routing transaction body: status update, custody log,
@@ -397,6 +413,9 @@ Namespace BTA_OSG
         ''' non-regression rule throw here so TryRunSql sees the refusal exactly as
         ''' before the body was named.</summary>
         Private Sub WriteRouteTransaction(docId As Integer, fromOffice As String, toOffice As String, action As String, remarks As String, routedByUserId As Integer)
+            Dim portalExtCn As String = ""
+            Dim nextStatusCode As String = ""
+            Dim releaseUrl As String = ""
             Using conn = AppStartup.ConnectionFactory.CreateConnection()
                 Using tx = conn.BeginTransaction()
                     Try
@@ -418,12 +437,19 @@ Namespace BTA_OSG
                         ' and replay paths do. Only the destination and custody log
                         ' record the transmittal.
                         Dim statusId As Integer = If(status IsNot Nothing, status.StatusID, currentDoc.StatusID)
+                        nextStatusCode = If(status IsNot Nothing, status.StatusCode, currentCode)
+                        portalExtCn = currentDoc.ExternalControlNumber
+                        releaseUrl = currentDoc.GoogleDriveUrl
 
                         ' A destination office is not a desk: AssignedSection stays
                         ' (COALESCE via Nothing), matching the offline path, so a
                         ' document routed connected and one routed offline end up
                         ' visible at the same desk after sync.
-                        AppStartup.DocumentRepo.UpdateWorkflowState(docId, statusId, Nothing, Nothing, "Routed to " & toOffice & ": " & action, routedByUserId, destinationOffice:=toOffice, originOffice:=fromOffice, transaction:=tx)
+                        Dim nextAssignedSec As String = Nothing
+                        If String.Equals(nextStatusCode, "FOR_REVIEW", StringComparison.OrdinalIgnoreCase) AndAlso Not String.IsNullOrWhiteSpace(toOffice) Then
+                            nextAssignedSec = If(toOffice.IndexOf("Secretary-General", StringComparison.OrdinalIgnoreCase) >= 0, "Secretary-General", toOffice.Trim())
+                        End If
+                        AppStartup.DocumentRepo.UpdateWorkflowState(docId, statusId, nextAssignedSec, Nothing, "Routed to " & toOffice & ": " & action, routedByUserId, destinationOffice:=toOffice, originOffice:=fromOffice, transaction:=tx)
 
                         Dim log As New RoutingLog With {
                             .DocumentID = docId,
@@ -437,7 +463,14 @@ Namespace BTA_OSG
                         }
                         AppStartup.RoutingRepo.Insert(log, tx)
                         If AppStartup.AuditService IsNot Nothing Then
-                            AppStartup.AuditService.LogEvent("ROUTING_LOG_ADDED", "RoutingLog", docId.ToString(), Nothing, Nothing, Nothing, True, Nothing, tx)
+                            AppStartup.AuditService.LogEvent(
+                                "ROUTING_LOG_ADDED",
+                                "RoutingLog",
+                                docId.ToString(),
+                                currentDoc.DocCode,
+                                "{""Status"":""" & AuditService.JsonText(currentCode) & """,""Office"":""" & AuditService.JsonText(fromOffice) & """}",
+                                "{""Status"":""" & AuditService.JsonText(nextStatusCode) & """,""Office"":""" & AuditService.JsonText(toOffice) & """}",
+                                True, Nothing, tx)
                         End If
                         tx.Commit()
                     Catch
@@ -446,6 +479,10 @@ Namespace BTA_OSG
                     End Try
                 End Using
             End Using
+
+            If Not String.IsNullOrWhiteSpace(portalExtCn) AndAlso Not String.IsNullOrWhiteSpace(nextStatusCode) Then
+                DocumentService.PushPortalStatusSafe(portalExtCn, nextStatusCode, releaseUrl:=releaseUrl)
+            End If
         End Sub
 
         ''' <summary>The connected move transaction body: landmark creation and the
@@ -466,14 +503,14 @@ Namespace BTA_OSG
             End Using
         End Sub
 
-        Public Sub RequestRevision(docId As Integer, punchlistNotes As String, returnSection As String, staffName As String, staffUserId As Integer)
+        Public Sub RequestRevision(docId As Integer, punchlistNotes As String, returnSection As String, staffName As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
             If IsDatabaseConnected AndAlso AppStartup.DirectiveService IsNot Nothing Then
-                If TryRunSql("RequestRevision", Sub() AppStartup.DirectiveService.RequestRevision(docId, punchlistNotes, staffUserId, returnSection)) Then
+                If TryRunSql("RequestRevision", Sub() AppStartup.DirectiveService.RequestRevision(docId, punchlistNotes, staffUserId, returnSection, expectedFromStatusId)) Then
                     PullAfterWrite("Documents", "Directives", "RoutingLogs", "AuditTrail")
                     Return
                 End If
             End If
-            EmbeddedDB.RequestRevision(docId, punchlistNotes, returnSection, staffName)
+            EmbeddedDB.RequestRevision(docId, punchlistNotes, returnSection, staffName, staffUserId)
         End Sub
 
         ''' <summary>
@@ -493,7 +530,7 @@ Namespace BTA_OSG
                     Return
                 End If
             End If
-            EmbeddedDB.ResubmitDocument(docId, staffName, notes)
+            EmbeddedDB.ResubmitDocument(docId, staffName, notes, staffUserId)
         End Sub
 
         Public Sub ApproveDocument(docId As Integer, staffName As String, notes As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
@@ -503,7 +540,7 @@ Namespace BTA_OSG
                     Return
                 End If
             End If
-            EmbeddedDB.ApproveDocument(docId, staffName, notes)
+            EmbeddedDB.ApproveDocument(docId, staffName, notes, staffUserId)
         End Sub
 
         Public Sub ReleaseDocument(docId As Integer, staffName As String, notes As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
@@ -513,7 +550,117 @@ Namespace BTA_OSG
                     Return
                 End If
             End If
-            EmbeddedDB.ReleaseDocument(docId, staffName, notes)
+            EmbeddedDB.ReleaseDocument(docId, staffName, notes, staffUserId)
+        End Sub
+
+        Public Sub ArchiveDocument(docId As Integer, staffName As String, notes As String, staffUserId As Integer)
+            If IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing AndAlso AppStartup.ReferenceDataRepo IsNot Nothing Then
+                Dim extCn As String = ""
+                Dim releaseUrl As String = ""
+                If TryRunWorkflowWrite("ArchiveDocument", Sub(tx)
+                                                              Dim doc = AppStartup.DocumentRepo.GetById(docId)
+                                                              If doc Is Nothing Then Throw New InvalidOperationException("Document " & docId.ToString() & " no longer exists.")
+                                                              Dim curCode = StatusCodeFor(doc.StatusID)
+                                                              If curCode <> "RELEASED" AndAlso curCode <> "APPROVED" Then
+                                                                  Throw New GuardRefusedException("Only Approved or Released documents can be filed into Central Archival.")
+                                                              End If
+                                                              Dim filed = AppStartup.ReferenceDataRepo.GetStatusByCode("FILED")
+                                                              Dim filedId = If(filed IsNot Nothing, filed.StatusID, 8)
+                                                              AppStartup.DocumentRepo.UpdateWorkflowState(docId, filedId, "Archived / Filed", Nothing, "Filed into Central Archival by " & staffName & ": " & notes, staffUserId, transaction:=tx)
+                                                              If AppStartup.RoutingRepo IsNot Nothing Then
+                                                                  AppStartup.RoutingRepo.Insert(New RoutingLog With {
+                                                                      .DocumentID = docId,
+                                                                      .FromStatusID = doc.StatusID,
+                                                                      .ToStatusID = filedId,
+                                                                      .FromOffice = SectionNames.Records,
+                                                                      .ToOffice = SectionNames.Archival,
+                                                                      .RoutingRemarks = notes,
+                                                                      .RoutedByUserID = staffUserId,
+                                                                      .RoutedAtUTC = DateTime.UtcNow
+                                                                  }, tx)
+                                                              End If
+                                                              If AppStartup.AuditService IsNot Nothing Then
+                                                                  AppStartup.AuditService.LogEvent("ARCHIVED", "Document", docId.ToString(), doc.DocCode, Nothing, notes, True, Nothing, tx)
+                                                              End If
+                                                              extCn = doc.ExternalControlNumber
+                                                              releaseUrl = doc.GoogleDriveUrl
+                                                          End Sub) Then
+                    PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
+                    If Not String.IsNullOrWhiteSpace(extCn) Then
+                        DocumentService.PushPortalStatusSafe(extCn, "FILED", releaseUrl:=releaseUrl)
+                    End If
+                    Return
+                End If
+            End If
+            EmbeddedDB.ArchiveDocument(docId, staffName, notes, staffUserId)
+        End Sub
+
+        Public Sub ReopenForReview(docId As Integer, notes As String, staffName As String, staffUserId As Integer)
+            If IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing AndAlso AppStartup.ReferenceDataRepo IsNot Nothing Then
+                Dim extCn As String = ""
+                If TryRunWorkflowWrite("ReopenForReview", Sub(tx)
+                                                              Dim doc = AppStartup.DocumentRepo.GetById(docId)
+                                                              If doc Is Nothing Then Throw New InvalidOperationException("Document " & docId.ToString() & " no longer exists.")
+                                                              Dim curCode = StatusCodeFor(doc.StatusID)
+                                                              If curCode = "CANCELLED" Then
+                                                                  Throw New GuardRefusedException("Voided documents cannot be reopened for review.")
+                                                              End If
+                                                              Dim review = AppStartup.ReferenceDataRepo.GetStatusByCode("FOR_REVIEW")
+                                                              Dim reviewId = If(review IsNot Nothing, review.StatusID, 2)
+                                                              Dim fromSec = If(String.IsNullOrWhiteSpace(doc.AssignedSection), SectionNames.Records, doc.AssignedSection)
+                                                              AppStartup.DocumentRepo.UpdateWorkflowState(docId, reviewId, "Secretary-General", Nothing, "Reopened for executive review by " & staffName & ": " & notes, staffUserId, transaction:=tx)
+                                                              If AppStartup.RoutingRepo IsNot Nothing Then
+                                                                  AppStartup.RoutingRepo.Insert(New RoutingLog With {
+                                                                      .DocumentID = docId,
+                                                                      .FromStatusID = doc.StatusID,
+                                                                      .ToStatusID = reviewId,
+                                                                      .FromOffice = fromSec,
+                                                                      .ToOffice = SectionNames.SGOffice,
+                                                                      .RoutingRemarks = "Reopened for review: " & notes,
+                                                                      .RoutedByUserID = staffUserId,
+                                                                      .RoutedAtUTC = DateTime.UtcNow
+                                                                  }, tx)
+                                                              End If
+                                                              If AppStartup.AuditService IsNot Nothing Then
+                                                                  AppStartup.AuditService.LogEvent("REOPENED_FOR_REVIEW", "Document", docId.ToString(), doc.DocCode, curCode, notes, True, Nothing, tx)
+                                                              End If
+                                                              extCn = doc.ExternalControlNumber
+                                                          End Sub) Then
+                    PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
+                    If Not String.IsNullOrWhiteSpace(extCn) Then
+                        DocumentService.PushPortalStatusSafe(extCn, "FOR_REVIEW")
+                    End If
+                    Return
+                End If
+            End If
+            EmbeddedDB.ReopenForReview(docId, notes, staffName, staffUserId)
+        End Sub
+
+        Public Sub UpdateSoftCopyLink(docId As Integer, newUrl As String, staffName As String, staffUserId As Integer)
+            Dim cleanUrl = If(newUrl, "").Trim()
+            If IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing Then
+                Dim extCn As String = ""
+                Dim currentStatusCode As String = ""
+                If TryRunSql("UpdateSoftCopyLink", Sub()
+                                                       Dim existing = AppStartup.DocumentRepo.GetById(docId)
+                                                       If existing Is Nothing Then Throw New InvalidOperationException("Document " & docId.ToString() & " no longer exists.")
+                                                       existing.GoogleDriveUrl = cleanUrl
+                                                       AppStartup.DocumentRepo.Update(existing, staffUserId)
+                                                       extCn = existing.ExternalControlNumber
+                                                       currentStatusCode = StatusCodeFor(existing.StatusID)
+                                                       If AppStartup.AuditService IsNot Nothing Then
+                                                           AppStartup.AuditService.LogEvent("SOFT_COPY_LINK_UPDATED", "Document", docId.ToString(), existing.DocCode, Nothing, cleanUrl, True, "Soft-copy link updated")
+                                                       End If
+                                                   End Sub) Then
+                    PullAfterWrite("Documents", "AuditTrail")
+                    Dim pub = DocumentService.MapToPublicStatus(currentStatusCode)
+                    If Not String.IsNullOrWhiteSpace(extCn) AndAlso (pub = "Approved" OrElse pub = "Ready for Release") Then
+                        DocumentService.PushPortalStatusSafe(extCn, currentStatusCode, releaseUrl:=cleanUrl)
+                    End If
+                    Return
+                End If
+            End If
+            EmbeddedDB.UpdateSoftCopyLink(docId, cleanUrl, staffName, staffUserId)
         End Sub
         ''' <summary>
         ''' Enrols a staff badge. Connected: tbl_Users plus tbl_RfidCards plus tbl_UserRoles,
@@ -589,6 +736,25 @@ Namespace BTA_OSG
                 Program.ReportOperatorWarning("SQL write fell back to offline cache (" & label & "): " & ex.Message)
                 Return False
             End Try
+        End Function
+
+        ' The connected workflow-transition shell used by ArchiveDocument and ReopenForReview:
+        ' one connection, one transaction, commit on success, roll back and rethrow on
+        ' refusal or failure. TryRunSql keeps its fallback semantics around the whole shell.
+        Private Function TryRunWorkflowWrite(workName As String, body As Action(Of SqlTransaction)) As Boolean
+            Return TryRunSql(workName, Sub()
+                                           Using conn = AppStartup.ConnectionFactory.CreateConnection()
+                                               Using tx = conn.BeginTransaction()
+                                                   Try
+                                                       body(tx)
+                                                       tx.Commit()
+                                                   Catch
+                                                       tx.Rollback()
+                                                       Throw
+                                                   End Try
+                                               End Using
+                                           End Using
+                                       End Sub)
         End Function
 
         ''' <summary>

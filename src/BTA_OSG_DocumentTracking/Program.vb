@@ -14,14 +14,50 @@ Namespace BTA_OSG
         Public Shared IsDatabaseConnected As Boolean = False
         Public Shared Coordinator As DesktopDataCoordinator
 
+        Private Shared _operatorWarningSink As Action(Of String)
+        Private Shared ReadOnly _pendingOperatorWarnings As New List(Of String)()
+        Private Shared ReadOnly _warningLock As New Object()
+
         ' Set by FormMain at startup: the one bridge between data-layer failures (SQL
         ' fallback, replay errors, cache save failure) and the operator's status banner.
-        ' Without it those failures live only in the invisible Trace log of a WinExe.
+        ' Any warnings emitted during startup (for example SealAuditChainInBackground) are
+        ' buffered and flushed once FormMain attaches the sink.
         Public Shared Property OperatorWarningSink As Action(Of String)
+            Get
+                SyncLock _warningLock
+                    Return _operatorWarningSink
+                End SyncLock
+            End Get
+            Set(value As Action(Of String))
+                Dim buffered As List(Of String) = Nothing
+                SyncLock _warningLock
+                    _operatorWarningSink = value
+                    If value IsNot Nothing AndAlso _pendingOperatorWarnings.Count > 0 Then
+                        buffered = New List(Of String)(_pendingOperatorWarnings)
+                        _pendingOperatorWarnings.Clear()
+                    End If
+                End SyncLock
+                If buffered IsNot Nothing Then
+                    For Each msg In buffered
+                        Try
+                            value(msg)
+                        Catch
+                        End Try
+                    Next
+                End If
+            End Set
+        End Property
 
         Public Shared Sub ReportOperatorWarning(message As String)
             System.Diagnostics.Trace.TraceWarning(message)
-            Dim sink = OperatorWarningSink
+            Dim sink As Action(Of String) = Nothing
+            SyncLock _warningLock
+                sink = _operatorWarningSink
+                If sink Is Nothing AndAlso Not String.IsNullOrWhiteSpace(message) Then
+                    _pendingOperatorWarnings.Add(message)
+                    Return
+                End If
+            End SyncLock
             If sink IsNot Nothing Then
                 Try
                     sink(message)
@@ -240,7 +276,7 @@ Namespace BTA_OSG
         Private Shared Function AuditStoreAnswers(connectionString As String) As Boolean
             Try
                 Dim builder As New Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connectionString)
-                builder.InitialCatalog = "BTA_OSG_DB"
+                builder.InitialCatalog = DatabaseProvisioner.AppDatabaseName
                 builder.ConnectTimeout = 2
                 Using conn As New Microsoft.Data.SqlClient.SqlConnection(builder.ConnectionString)
                     conn.Open()
@@ -390,7 +426,7 @@ Namespace BTA_OSG
             Dim sec2 = DocumentService.GetDefaultSectionForCategory("LEG")
             Dim sec3 = DocumentService.GetDefaultSectionForCategory("FIN")
             Dim sec4 = DocumentService.GetDefaultSectionForCategory("TRAVEL")
-            If sec1 <> "Secretariat" OrElse sec2 <> "Legislative Section" OrElse sec3 <> "Finance Section" OrElse sec4 <> "Travel Section" Then
+            If sec1 <> SectionNames.Secretariat OrElse sec2 <> SectionNames.Legislative OrElse sec3 <> SectionNames.Finance OrElse sec4 <> SectionNames.Travel Then
                 Return (False, "Category auto-routing check failed.")
             End If
             Return (True, "Target OSG categories and auto-routing verified (4 categories).")
@@ -403,8 +439,8 @@ Namespace BTA_OSG
         Private Shared Function SelfCheckBadgeLookup(state As SelfCheckState) As (Passed As Boolean, Message As String)
             state.SgUid = "SELFCHKSG1"
             state.DeskUid = "SELFCHKDESK1"
-            EmbeddedDB.AddUser(state.SgUid, "Self-Check Secretary-General", "Secretary-General", "Office of the Secretary-General")
-            EmbeddedDB.AddUser(state.DeskUid, "Self-Check Legislative Clerk", "Legislative Section", "Legislative Section")
+            EmbeddedDB.AddUser(state.SgUid, "Self-Check Secretary-General", "Secretary-General", SectionNames.SGOffice)
+            EmbeddedDB.AddUser(state.DeskUid, "Self-Check Legislative Clerk", SectionNames.Legislative, SectionNames.Legislative)
             Dim sgUser = EmbeddedDB.AuthenticateRFID(state.SgUid)
             Dim legUser = EmbeddedDB.AuthenticateRFID(state.DeskUid)
             state.LegUser = legUser
@@ -429,8 +465,8 @@ Namespace BTA_OSG
         ''' must include.
         ''' </summary>
         Private Shared Function SelfCheckSectionIsolation(state As SelfCheckState) As (Passed As Boolean, Message As String)
-            state.LegDocId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Legislative"), "Legislative", "Self-check isolation probe legislative", "Committee on Education", "Legislative Section", "CAB-B", "S-3", "BOX-04", "", "FOR_REVIEW", "Self-Check Legislative Clerk", "INCOMING", "Legislative Section")
-            state.FinDocId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Finance"), "Finance", "Self-check isolation probe finance", "Finance Division", "Finance Section", "CAB-C", "S-2", "BOX-02", "", "RECEIVED", "Self-Check Other Officer", "INCOMING", "Finance Section")
+            state.LegDocId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Legislative"), "Legislative", "Self-check isolation probe legislative", "Committee on Education", SectionNames.Legislative, "CAB-B", "S-3", "BOX-04", "", "FOR_REVIEW", "Self-Check Legislative Clerk", "INCOMING", SectionNames.Legislative)
+            state.FinDocId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Finance"), "Finance", "Self-check isolation probe finance", "Finance Division", SectionNames.Finance, "CAB-C", "S-2", "BOX-02", "", "RECEIVED", "Self-Check Other Officer", "INCOMING", SectionNames.Finance)
             Dim legDocs = EmbeddedDB.GetVisibleDocuments(state.LegUser)
             Dim seesOwn = legDocs.Cast(Of System.Data.DataRowView)().Any(Function(r) r("DocumentID").ToString() = state.LegDocId.ToString())
             Dim seesOther = legDocs.Cast(Of System.Data.DataRowView)().Any(Function(r) r("DocumentID").ToString() = state.FinDocId.ToString())
@@ -464,7 +500,7 @@ Namespace BTA_OSG
             Dim seqA = EmbeddedDB.GenerateDocCode("Finance")
             Dim numA As Integer = 0
             Integer.TryParse(seqA.Substring(seqA.LastIndexOf("-"c) + 1), numA)
-            state.SeqDocId = EmbeddedDB.AddDocument(seqA, "Finance", "Self-check sequential mint probe", "Ministry of Finance", "Finance Section", "CAB-C", "S-2", "BOX-02", "", "RECEIVED", "Hassim A. Ibrahim", isOffline:=False)
+            state.SeqDocId = EmbeddedDB.AddDocument(seqA, "Finance", "Self-check sequential mint probe", "Ministry of Finance", SectionNames.Finance, "CAB-C", "S-2", "BOX-02", "", "RECEIVED", "Hassim A. Ibrahim", isOffline:=False)
             Dim seqB = EmbeddedDB.GenerateDocCode("Finance")
             Dim numB As Integer = 0
             Integer.TryParse(seqB.Substring(seqB.LastIndexOf("-"c) + 1), numB)
@@ -479,11 +515,11 @@ Namespace BTA_OSG
         ''' </summary>
         Private Shared Function SelfCheckRevisionLoop(state As SelfCheckState) As (Passed As Boolean, Message As String)
             Dim testDocCode = EmbeddedDB.GenerateDocCode("Regular Communication")
-            state.WorkflowDocId = EmbeddedDB.AddDocument(testDocCode, "Regular Communication", "Self-Check Workflow Verification", "Ministry of Finance", "Office of the Secretary-General", "CAB-A", "S-1", "BOX-01", "", "FOR_REVIEW", "Amina T. Macacua", "INCOMING", "Secretariat")
+            state.WorkflowDocId = EmbeddedDB.AddDocument(testDocCode, "Regular Communication", "Self-Check Workflow Verification", "Ministry of Finance", SectionNames.SGOffice, "CAB-A", "S-1", "BOX-01", "", "FOR_REVIEW", "Amina T. Macacua", "INCOMING", SectionNames.Secretariat)
             Dim docId = state.WorkflowDocId
 
             ' Sec Gen orders revision
-            EmbeddedDB.RequestRevision(docId, "Self-check punchlist notes", "Secretariat", "Prof. Ali B. Pangalian")
+            EmbeddedDB.RequestRevision(docId, "Self-check punchlist notes", SectionNames.Secretariat, "Prof. Ali B. Pangalian")
             Dim checkRow = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId)(0)
             If checkRow("CurrentStatus").ToString() <> "FOR_REVISION" OrElse Not checkRow("RevisionPunchlist").ToString().Contains("Self-check punchlist notes") Then
                 Return (False, "Revision request transition failed.")
@@ -499,7 +535,7 @@ Namespace BTA_OSG
             ' Sec Gen approves
             EmbeddedDB.ApproveDocument(docId, "Prof. Ali B. Pangalian", "Approved for release")
             checkRow = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId)(0)
-            If checkRow("CurrentStatus").ToString() <> "APPROVED" OrElse checkRow("AssignedSection").ToString() <> "Records Section" Then
+            If checkRow("CurrentStatus").ToString() <> "APPROVED" OrElse checkRow("AssignedSection").ToString() <> SectionNames.Records Then
                 Return (False, "Approval transition failed.")
             End If
 
@@ -707,11 +743,33 @@ Namespace BTA_OSG
     ''' Drops the harness's own badges, so the enrolled staff list the operator sees is only
     ''' ever staff, never test rows.
     ''' </summary>
-    Private Shared Sub RemoveSelfCheckBadges(ParamArray uids As String())
+    Friend Shared Sub RemoveSelfCheckBadges(ParamArray uids As String())
+        If uids Is Nothing OrElse uids.Length = 0 Then Return
+        Dim cleanSet As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        Dim maskSet As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        Dim hashSet As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For Each u In uids
+            Dim clean = EmbeddedDB.SanitizeCardUid(u)
+            If clean.Length > 0 Then
+                cleanSet.Add(clean)
+                maskSet.Add(EmbeddedDB.MaskUid(clean))
+                hashSet.Add(EmbeddedDB.Sha256Hex(clean))
+            End If
+        Next
         SyncLock EmbeddedDB.SyncRoot
             Dim dt = EmbeddedDB.DataSet.Tables("Users")
+            Dim hasHash = dt.Columns.Contains("RFID_UID_HASH")
+            Dim hasRaw = dt.Columns.Contains("RFID_UID_RAW")
             For i As Integer = dt.Rows.Count - 1 To 0 Step -1
-                If uids.Contains(dt.Rows(i)("RFID_UID").ToString().ToUpperInvariant()) Then dt.Rows(i).Delete()
+                Dim r = dt.Rows(i)
+                Dim uidVal = r("RFID_UID").ToString()
+                Dim hashVal = If(hasHash AndAlso Not IsDBNull(r("RFID_UID_HASH")), r("RFID_UID_HASH").ToString(), "")
+                Dim rawVal = If(hasRaw AndAlso Not IsDBNull(r("RFID_UID_RAW")), r("RFID_UID_RAW").ToString(), "")
+                If cleanSet.Contains(uidVal) OrElse maskSet.Contains(uidVal) OrElse
+                   (hashVal.Length > 0 AndAlso hashSet.Contains(hashVal)) OrElse
+                   (rawVal.Length > 0 AndAlso cleanSet.Contains(rawVal)) Then
+                    r.Delete()
+                End If
             Next
         End SyncLock
     End Sub

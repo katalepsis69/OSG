@@ -17,6 +17,7 @@ Namespace BTA_OSG
         Private pnlHeader As Panel
         Private lblCode As Label
         Private lblTitle As Label
+        Private lblHeaderPill As Label
         Private lblStatusBadge As Label
 
         Private btnRoutingSlip As Button
@@ -34,9 +35,14 @@ Namespace BTA_OSG
         Private btnResubmit As Button
         Private btnApprove As Button
         Private btnRelease As Button
+        Private btnArchive As Button
+        Private btnReopen As Button
         Private btnRoute As Button
         Private btnMove As Button
+        Private btnAttachLink As Button
         Private btnLaunchPdf As Button
+        Private btnPreviewOpenExt As Button
+        Private lblPreviewUrlInfo As Label
         Private btnClose As Button
         Private btnAckDirective As Button
 
@@ -151,7 +157,12 @@ Namespace BTA_OSG
 
             lblCode.Text = String.Format("DOC CODE: {0}   |   TYPE: {1}   |   FLOW: {2}", DocRow("DocCode"), DocRow("DocType").ToString().ToUpperInvariant(), DocRow("FlowDirection"))
             lblTitle.Text = DocRow("Title").ToString()
-            lblStatusBadge.Text = String.Format("Status: {0}   |   Section: {1}   |   Staff: {2}", DocumentStatus.DisplayName(DocRow("CurrentStatus").ToString()), DocRow("AssignedSection"), DocRow("AssignedStaff"))
+            Dim curStatus = DocRow("CurrentStatus").ToString()
+            If lblHeaderPill IsNot Nothing Then
+                lblHeaderPill.Text = DocumentStatus.DisplayName(curStatus)
+                ApplyHeaderPillColors(curStatus)
+            End If
+            lblStatusBadge.Text = String.Format("Section: {0}   •   Staff: {1}", DocRow("AssignedSection"), DocRow("AssignedStaff"))
 
             Dim punchlist = DocRow("RevisionPunchlist").ToString().Trim()
             If Not String.IsNullOrEmpty(punchlist) Then
@@ -169,6 +180,7 @@ Namespace BTA_OSG
 
             UpdateActionButtons()
             SetupOverviewTab()
+            RefreshPreviewHeaderState()
 
             ' Preview navigation is deferred until the operator actually opens the preview tab;
             ' a refresh after an action only re-renders it when that tab is already on screen.
@@ -176,6 +188,7 @@ Namespace BTA_OSG
 
             BindChildGrid(dgvDirectives, lblDirectivesWatermark, "Directives", "DirectiveID", "DocumentID",
                           AddressOf DataGridStyler.FormatDirectiveColumns, "No SG directives have been issued for this document.")
+            UpdateAcknowledgeButtonState()
             BindChildGrid(dgvRouting, lblRoutingWatermark, "RoutingLogs", "RoutingID", "DocumentID",
                           AddressOf DataGridStyler.FormatRoutingColumns, "No transmittal logs yet. Route the document to begin its custody trail.")
             BindChildGrid(dgvMovements, lblMovementsWatermark, "Movements", "MovementID", "DocumentID",
@@ -217,8 +230,13 @@ Namespace BTA_OSG
             ' "yyyy-MM-dd HH:mm:ss", so a string sort is a chronological sort.
             dv.RowFilter = idColumn & " = " & DocID
             dv.Sort = "Timestamp ASC, " & sortColumn & " ASC"
-            dgv.DataSource = dv
-            formatter(dgv)
+            dgv.SuspendLayout()
+            Try
+                dgv.DataSource = dv
+                formatter(dgv)
+            Finally
+                dgv.ResumeLayout()
+            End Try
             ShowGridState(dgv, watermark, emptyMessage)
         End Sub
 

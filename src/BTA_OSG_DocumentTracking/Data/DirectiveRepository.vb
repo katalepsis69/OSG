@@ -14,9 +14,9 @@ Namespace BTA_OSG
         End Sub
 
         Public Function Insert(directive As ActionDirective, Optional transaction As SqlTransaction = Nothing) As Integer
-            Dim sql = "INSERT INTO tbl_ActionDirectives (DocumentID, DirectiveTypeID, DirectiveText, IssuedByUserID, IssuedAtUTC, IsActive, Remarks) " &
+            Dim sql = "INSERT INTO tbl_ActionDirectives (DocumentID, DirectiveTypeID, DirectiveText, IssuedByUserID, IssuedAtUTC, IsActive, Remarks, AssignedTo) " &
                       "OUTPUT INSERTED.DirectiveID " &
-                      "VALUES (@DocumentID, @DirectiveTypeID, @DirectiveText, @IssuedByUserID, @IssuedAtUTC, @IsActive, @Remarks)"
+                      "VALUES (@DocumentID, @DirectiveTypeID, @DirectiveText, @IssuedByUserID, @IssuedAtUTC, @IsActive, @Remarks, @AssignedTo)"
             If transaction IsNot Nothing Then
                 Using cmd = New SqlCommand(sql, transaction.Connection, transaction)
                     FillInsertParameters(cmd, directive)
@@ -40,6 +40,7 @@ Namespace BTA_OSG
             cmd.Parameters.AddWithValue("@IssuedAtUTC", directive.IssuedAtUTC)
             cmd.Parameters.AddWithValue("@IsActive", directive.IsActive)
             cmd.Parameters.AddWithValue("@Remarks", If(directive.Remarks IsNot Nothing, CType(directive.Remarks, Object), DBNull.Value))
+            cmd.Parameters.AddWithValue("@AssignedTo", If(Not String.IsNullOrWhiteSpace(directive.AssignedTo), CType(directive.AssignedTo.Trim(), Object), DBNull.Value))
         End Sub
     End Class
 End Namespace

@@ -190,6 +190,7 @@ body {
 
 .portal-nav-link.active {
     color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.14);
 }
 
 /* Straight tab indicator: a bottom border would curve with the link radius */
@@ -216,7 +217,7 @@ body {
 /* 2-Column Civic Layout: Action Area + Institutional Info Rail */
 .portal-layout-wrapper {
     display: grid;
-    grid-template-columns: 1fr 340px;
+    grid-template-columns: minmax(0, 1fr) 330px;
     gap: 1.75rem;
     align-items: start;
 }
@@ -332,17 +333,18 @@ body {
     margin-bottom: 0.125rem;
 }
 
-/* Keep the information rail in view while the form scrolls (desktop only) */
-@media (min-width: 961px) {
-    .portal-layout-sidebar {
-        position: sticky;
-        top: 1.5rem;
-    }
-}
-
+/* Tablet reflow: place info rail cards side-by-side below main card */
 @media (max-width: 960px) {
     .portal-layout-wrapper {
         grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 960px) and (min-width: 601px) {
+    .portal-layout-sidebar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1.25rem;
     }
 }
 
@@ -476,9 +478,8 @@ body {
     border-radius: var(--radius-sm);
     margin-bottom: 1.5rem;
     font-size: 0.95rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
+    display: block;
+    line-height: 1.55;
 }
 
 .portal-alert-danger {
@@ -507,7 +508,9 @@ body {
 }
 
 .portal-alert-title {
+    display: block;
     font-weight: 700;
+    margin-bottom: 0.25rem;
 }
 
 /* Grid rows already carry 1.25rem gaps; alerts inside the form must not add their own */
@@ -553,6 +556,31 @@ body {
     outline: none;
     border-color: var(--color-border-focus);
     box-shadow: 0 0 0 3px rgba(15, 42, 74, 0.2);
+}
+
+.portal-input[aria-invalid="true"],
+.portal-select[aria-invalid="true"],
+.portal-textarea[aria-invalid="true"] {
+    border-color: var(--color-danger);
+    background-color: #fffafa;
+}
+
+.portal-input[aria-invalid="true"]:focus,
+.portal-select[aria-invalid="true"]:focus,
+.portal-textarea[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.18);
+}
+
+.portal-field-error {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-danger);
+    margin-top: 0.35rem;
+}
+
+.portal-alert-danger:focus {
+    outline: 2px solid var(--color-danger);
+    outline-offset: 2px;
 }
 
 .portal-textarea {
@@ -716,6 +744,23 @@ body {
     border-bottom: 1px solid var(--color-border);
 }
 
+.portal-receipt-cn-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.625rem;
+    text-align: center;
+    margin: 1.5rem 0;
+}
+
+.portal-receipt-cn-label {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
 .portal-control-number-badge {
     font-family: var(--font-mono);
     font-size: 1.5rem;
@@ -739,8 +784,10 @@ body {
 .portal-btn-utility {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.375rem;
-    padding: 0.5rem 0.875rem;
+    min-height: 44px;
+    padding: 0.5rem 0.95rem;
     font-size: 0.875rem;
     font-weight: 600;
     background-color: var(--color-surface);
@@ -764,7 +811,7 @@ body {
 .portal-kv-list {
     margin: 1.5rem 0;
     display: grid;
-    grid-template-columns: 160px 1fr;
+    grid-template-columns: 188px 1fr;
     row-gap: 0.75rem;
     column-gap: 1rem;
     font-size: 0.95rem;
@@ -779,59 +826,68 @@ body {
     color: var(--color-text);
 }
 
-/* Status Pill */
+/* Bold High-Contrast Status Pills (7:1+ contrast, matching desktop CivicCalmTheme) */
 .portal-status-pill {
     display: inline-block;
-    padding: 0.35rem 0.85rem;
-    border-radius: 9999px;
+    padding: 0.35rem 0.875rem;
+    border-radius: 6px;
     font-size: 0.8125rem;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.04em;
     border: 1px solid transparent;
+    color: #ffffff;
 }
 
 .portal-status-received {
-    background-color: #e0f2fe;
-    color: #0369a1;
-    border-color: #bae6fd;
+    background-color: #075985;
+    border-color: #075985;
 }
 
 .portal-status-under-review {
-    background-color: #fef3c7;
-    color: #92400e;
-    border-color: #fde68a;
+    background-color: #923e06;
+    border-color: #923e06;
 }
 
 .portal-status-for-processing {
-    background-color: #e0e7ff;
-    color: #3730a3;
-    border-color: #c7d2fe;
+    background-color: #0c4a6e;
+    border-color: #0c4a6e;
 }
 
 .portal-status-approved {
-    background-color: #dcfce7;
-    color: #166534;
-    border-color: #bbf7d0;
+    background-color: #0e6235;
+    border-color: #0e6235;
 }
 
 .portal-status-ready-for-release {
-    background-color: #ccfbf1;
-    color: #0f766e;
-    border-color: #99f6e4;
+    background-color: #146a3d;
+    border-color: #146a3d;
 }
 
 .portal-status-rejected {
-    background-color: #fee2e2;
-    color: #b91c1c;
-    border-color: #fecaca;
+    background-color: #a61b1b;
+    border-color: #a61b1b;
 }
 
 .portal-status-default {
-    background-color: #e2e8f0;
-    color: #334155;
-    border-color: #cbd5e1;
+    background-color: #475569;
+    border-color: #475569;
 }
+
+.portal-status-dot {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 50%;
+    margin-right: 0.375rem;
+    vertical-align: middle;
+}
+
+.portal-status-dot.portal-status-received { background-color: #075985; }
+.portal-status-dot.portal-status-under-review { background-color: #923e06; }
+.portal-status-dot.portal-status-for-processing { background-color: #0c4a6e; }
+.portal-status-dot.portal-status-approved { background-color: #0e6235; }
+.portal-status-dot.portal-status-ready-for-release { background-color: #146a3d; }
 
 
 
@@ -941,7 +997,7 @@ body {
     text-decoration: underline;
 }
 
-/* Print Stylesheet: Preserves headers, receipt, and footers without omission */
+/* Print Stylesheet: Preserves headers, receipt, and footers on one clean page */
 @media print {
     .portal-nav, .portal-btn, .portal-actions-bar, .portal-search-guidance, .portal-hp,
     .portal-layout-sidebar, .portal-stepper, .portal-skip-link {
@@ -953,6 +1009,11 @@ body {
         padding: 0 !important;
         max-width: 100% !important;
         color: #000000 !important;
+        min-height: auto !important;
+    }
+    .portal-main {
+        margin: 0.75rem auto !important;
+        flex: 0 0 auto !important;
     }
     .portal-layout-wrapper {
         grid-template-columns: 1fr !important;
@@ -960,21 +1021,42 @@ body {
     .portal-header {
         background: #0f2a4a !important;
         color: #ffffff !important;
+        padding: 0.75rem 0 !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
     }
     .portal-receipt {
         border: 2px solid #0f2a4a !important;
         box-shadow: none !important;
+        padding: 1.25rem 1.5rem !important;
         page-break-inside: avoid;
+    }
+    .portal-status-pill {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .portal-kv-list {
+        margin: 1rem 0 !important;
+        row-gap: 0.5rem !important;
     }
 
     .portal-footer {
         background: #f1f5f9 !important;
         color: #0f172a !important;
         border-top: 1px solid #cbd5e1 !important;
+        padding: 0.875rem 0 !important;
+        margin-top: 0.75rem !important;
+        font-size: 0.75rem !important;
+        page-break-inside: avoid;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
+    }
+    .portal-footer-container {
+        gap: 0.5rem !important;
+    }
+    .portal-footer-legal {
+        padding-top: 0.5rem !important;
+        font-size: 0.75rem !important;
     }
     .portal-footer-office {
         color: #0f172a !important;

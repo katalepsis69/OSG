@@ -48,7 +48,7 @@ Namespace BTA_OSG
 
             cmbDirDocs = New ComboBox With {.Dock = DockStyle.Fill, .DropDownStyle = ComboBoxStyle.DropDownList, .DropDownWidth = 420, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk}
             cmbDirective = New ComboBox With {.Dock = DockStyle.Fill, .DropDownStyle = ComboBoxStyle.DropDownList, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk}
-            cmbDirective.Items.AddRange(New Object() {"For Immediate Action", "Referred to Committee on Rules", "Forwarded for Speaker Signature", "Under OSG Administrative Review", "Approved & Archived"})
+            cmbDirective.Items.AddRange(DesktopDataCoordinator.DirectiveDisplayNames)
             cmbDirective.SelectedIndex = 0
 
             cmbDirAssign = New ComboBox With {.Dock = DockStyle.Fill, .DropDownStyle = ComboBoxStyle.DropDownList, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk}
@@ -79,21 +79,54 @@ Namespace BTA_OSG
             }
             ApplyCardBorder(pnlGridCard)
 
+            Dim flwDirToolbar As New FlowLayoutPanel With {
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .FlowDirection = FlowDirection.LeftToRight,
+                .WrapContents = True,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Padding = New Padding(0, 0, 0, 8)
+            }
+            Dim btnViewDirDoc = CivicCalmTheme.CreateIconButton("&View Document", "eye", 14, minHeight:=28, margin:=New Padding(0, 0, 8, 0))
+            AddHandler btnViewDirDoc.Click, Sub() OpenSelectedDocumentDetail(dgvDirectives)
+            flwDirToolbar.Controls.Add(btnViewDirDoc)
+
             dgvDirectives = New DataGridView With {
                 .Dock = DockStyle.Fill,
                 .ReadOnly = True,
                 .AllowUserToAddRows = False
             }
             DataGridStyler.ApplyCivicStyle(dgvDirectives)
+            AddHandler dgvDirectives.CellDoubleClick, Sub(s, e) If e.RowIndex >= 0 Then OpenSelectedDocumentDetail(dgvDirectives)
+            AddHandler dgvDirectives.KeyDown, Sub(s, e) HandleDocumentGridKeys(dgvDirectives, e)
 
             lblDirectivesWatermark = CreateGridWatermark(pnlGridCard)
 
             pnlGridCard.Controls.Add(dgvDirectives)
+            pnlGridCard.Controls.Add(flwDirToolbar)
 
             tblDirectives.Controls.Add(pnlTopCard, 0, 0)
             tblDirectives.Controls.Add(pnlGridCard, 0, 1)
 
             viewDirectives.Controls.Add(tblDirectives)
+            UpdateDirectivesAccessState()
+        End Sub
+
+        Private Sub UpdateDirectivesAccessState()
+            If cmbDirDocs Is Nothing OrElse btnApplyDirective Is Nothing Then Return
+            Dim canIssue As Boolean = False
+            If CurrentUser IsNot Nothing Then
+                Dim role = CurrentUser("Role").ToString()
+                canIssue = (role = "Secretary-General" OrElse role = "SG" OrElse
+                            role = "System Administrator" OrElse role = "SYSADMIN" OrElse
+                            role = "OSG Chief" OrElse role = "OSG_CHIEF")
+            End If
+            cmbDirDocs.Enabled = canIssue
+            cmbDirective.Enabled = canIssue
+            cmbDirAssign.Enabled = canIssue
+            txtDirNotes.Enabled = canIssue
+            btnApplyDirective.Enabled = canIssue
         End Sub
 
         Private Sub OnApplyDirective(sender As Object, e As EventArgs)
@@ -138,8 +171,8 @@ Namespace BTA_OSG
                 If Program.Coordinator IsNot Nothing Then
                     Program.Coordinator.ApplyDirective(docId, directive, assign, txtDirNotes.Text.Trim(), currentUserName, currentUserId)
                 Else
-                    EmbeddedDB.AddDirective(docId, directive, assign, txtDirNotes.Text.Trim(), currentUserName, directiveCode:=DesktopDataCoordinator.DirectiveCodeFor(directive))
-                    EmbeddedDB.LogAudit(currentUserName, String.Format("Applied SG Directive [{0}] to Doc ID #{1}", directive, docId), actionType:="DIRECTIVE_ADDED")
+                    EmbeddedDB.AddDirective(docId, directive, assign, txtDirNotes.Text.Trim(), currentUserName, issuedByUserId:=currentUserId, directiveCode:=DesktopDataCoordinator.DirectiveCodeFor(directive))
+                    EmbeddedDB.LogAudit(currentUserName, String.Format("Applied SG Directive [{0}] to Doc ID #{1}", directive, docId), userId:=currentUserId, actionType:="DIRECTIVE_ADDED")
                 End If
 
                 lblStatusMessage.Text = String.Format("Action Directive Logged: [{0}] applied to Doc ID #{1}", directive, docId)

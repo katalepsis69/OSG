@@ -8,7 +8,7 @@ Imports Microsoft.Data.SqlClient
 
 Namespace BTA_OSG
     ''' <summary>
-    ''' Applies the canonical schema (db/scripts 001-016, embedded in the exe) and creates
+    ''' Applies the canonical schema (db/scripts 001-017, embedded in the exe) and creates
     ''' the shared bta_app SQL login, so the connect dialog can prepare a fresh server
     ''' with no scripts on disk. Every step is idempotent: the scripts carry their own
     ''' IF NOT EXISTS / COL_LENGTH guards, so a re-run repairs a partial schema and is a
@@ -36,7 +36,8 @@ Namespace BTA_OSG
             Tuple.Create("013_realign_document_sequences.sql", AppDatabaseName),
             Tuple.Create("014_audit_hash_chain.sql", AppDatabaseName),
             Tuple.Create("015_replay_and_integrity_fixes.sql", AppDatabaseName),
-            Tuple.Create("016_add_requester_gender.sql", AppDatabaseName)
+            Tuple.Create("016_add_requester_gender.sql", AppDatabaseName),
+            Tuple.Create("017_add_directive_assignee.sql", AppDatabaseName)
         }
 
         ''' <summary>
@@ -69,6 +70,18 @@ Namespace BTA_OSG
         ''' script's BTA_OSG_DB references are re-pointed at the named catalog.
         ''' </summary>
         Public Shared Sub Provision(adminConnectionString As String, databaseName As String)
+            ' Ensure the catalog exists on master before executing schema scripts inside it
+            Dim masterBuilder As New SqlConnectionStringBuilder(adminConnectionString) With {.InitialCatalog = "master"}
+            Using conn As New SqlConnection(masterBuilder.ConnectionString)
+                conn.Open()
+                Dim cleanDbName = databaseName.Replace("]", "]]")
+                Using cmd As New SqlCommand(String.Format(
+                    "IF NOT EXISTS (SELECT 1 FROM sys.databases WHERE name = '{0}') CREATE DATABASE [{1}]",
+                    databaseName.Replace("'", "''"), cleanDbName), conn)
+                    cmd.ExecuteNonQuery()
+                End Using
+            End Using
+
             For Each entry In CatalogScripts
                 If entry.Item2 = "master" Then Continue For
                 Dim sql = ReadEmbeddedScript(entry.Item1).Replace(AppDatabaseName, databaseName)
@@ -85,10 +98,11 @@ Namespace BTA_OSG
         ''' follow. CHECK_EXPIRATION is OFF deliberately: an expired login would lock every
         ''' seat out of the office at once.
         ''' </summary>
-        Public Shared Sub EnsureBtaAppLogin(adminConnectionString As String, loginName As String, password As String)
+        Public Shared Sub EnsureBtaAppLogin(adminConnectionString As String, loginName As String, password As String, Optional databaseName As String = Nothing)
             If String.IsNullOrWhiteSpace(loginName) Then Throw New ArgumentException("Login name is required.", NameOf(loginName))
             If password Is Nothing OrElse password.Length < 8 Then Throw New ArgumentException("The SQL login password must be at least 8 characters.", NameOf(password))
 
+            Dim targetCatalog = ResolveTargetCatalog(adminConnectionString, databaseName)
             Dim master As New SqlConnectionStringBuilder(adminConnectionString) With {.InitialCatalog = "master"}
             Using conn As New SqlConnection(master.ConnectionString)
                 conn.Open()
@@ -121,7 +135,7 @@ Namespace BTA_OSG
                 End Using
             End Using
 
-            Dim appDb As New SqlConnectionStringBuilder(adminConnectionString) With {.InitialCatalog = AppDatabaseName}
+            Dim appDb As New SqlConnectionStringBuilder(adminConnectionString) With {.InitialCatalog = targetCatalog}
             Using conn As New SqlConnection(appDb.ConnectionString)
                 conn.Open()
                 Using cmd As New SqlCommand(
@@ -143,6 +157,18 @@ Namespace BTA_OSG
                 End Using
             End Using
         End Sub
+
+        Friend Shared Function ResolveTargetCatalog(adminConnectionString As String, Optional explicitDatabaseName As String = Nothing) As String
+            If Not String.IsNullOrWhiteSpace(explicitDatabaseName) Then Return explicitDatabaseName.Trim()
+            Try
+                Dim b As New SqlConnectionStringBuilder(adminConnectionString)
+                If Not String.IsNullOrWhiteSpace(b.InitialCatalog) AndAlso Not b.InitialCatalog.Equals("master", StringComparison.OrdinalIgnoreCase) Then
+                    Return b.InitialCatalog
+                End If
+            Catch
+            End Try
+            Return AppDatabaseName
+        End Function
 
         ''' <summary>
         ''' Seats reach the server over TCP on 1433, but a fresh Express install listens

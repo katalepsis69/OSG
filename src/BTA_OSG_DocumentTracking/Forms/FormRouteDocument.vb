@@ -31,17 +31,18 @@ Namespace BTA_OSG
         ''' <param name="bulkDocIds">Optional list of document ids to route in one pass.</param>
         Public Sub New(docId As Integer, currentOffice As String, user As String, Optional staffUserId As Integer = 1,
                        Optional officeHistory As List(Of String) = Nothing, Optional lastToOffice As String = "", Optional bulkDocIds As List(Of Integer) = Nothing)
-            Me.DocID = docId
+            Me.DocID = If(bulkDocIds IsNot Nothing AndAlso bulkDocIds.Count = 1, bulkDocIds(0), docId)
             Me.StaffName = user
             Me.StaffUserId = staffUserId
-            Me.BulkDocIds = bulkDocIds
+            Dim isBulk = (bulkDocIds IsNot Nothing AndAlso bulkDocIds.Count > 1)
+            Me.BulkDocIds = If(isBulk, bulkDocIds, Nothing)
             AppAssets.ApplyFormIcon(Me)
 
-            Me.Text = If(bulkDocIds IsNot Nothing,
+            Me.Text = If(isBulk,
                 String.Format("Log Routing Step for {0} Documents", bulkDocIds.Count),
                 "Log Document Office Routing Step")
-            Me.Size = New Size(500, 360)
-            Me.MinimumSize = New Size(460, 340)
+            Me.Size = New Size(520, 380)
+            Me.MinimumSize = New Size(470, 350)
             Me.StartPosition = FormStartPosition.CenterParent
             Me.FormBorderStyle = FormBorderStyle.FixedDialog
             Me.MaximizeBox = False
@@ -66,28 +67,41 @@ Namespace BTA_OSG
             tblLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 40.0F))
             tblLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 40.0F))
             tblLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 40.0F))
-            tblLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 60.0F))
+            tblLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 70.0F))
             tblLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 50.0F))
 
-            Dim isBulk = bulkDocIds IsNot Nothing
-            txtFrom = New TextBox With {.Dock = DockStyle.Fill, .Text = currentOffice, .TabIndex = 1, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle, .ReadOnly = isBulk}
+            Dim fromText = currentOffice
             If isBulk Then
                 ' Each document's own current section is the honest From; a single shared
                 ' value would record wrong custody legs, so bulk mode states the rule.
-                txtFrom.Text = "(each document's current section desk)"
+                fromText = "(each document's current section desk)"
+            ElseIf String.IsNullOrWhiteSpace(fromText) AndAlso Me.DocID > 0 Then
+                Dim doc = EmbeddedDB.GetDocumentByID(Me.DocID)
+                If doc IsNot Nothing Then
+                    fromText = If(Not String.IsNullOrWhiteSpace(doc.AssignedSection), doc.AssignedSection, doc.DestinationOffice)
+                End If
             End If
 
-            ' Editable dropdown seeded with offices already on file: pick or type, free
-            ' text still accepted. Prefilled with the document's last hop so routing to
-            ' the same desk again needs no retyping.
+            txtFrom = New TextBox With {
+                .Dock = DockStyle.Fill,
+                .Text = fromText,
+                .TabIndex = 1,
+                .TabStop = Not isBulk,
+                .ReadOnly = True,
+                .BackColor = CivicCalmTheme.ColorWell,
+                .ForeColor = CivicCalmTheme.ColorInkMuted,
+                .BorderStyle = BorderStyle.FixedSingle
+            }
+
+            ' Editable dropdown seeded with offices already on file + standard OSG desks:
+            ' pick or type, free text still accepted. Prefilled with the document's last hop.
             cmbTo = New ComboBox With {
                 .Dock = DockStyle.Fill,
                 .DropDownStyle = ComboBoxStyle.DropDown,
                 .TabIndex = 2,
                 .DropDownWidth = 460,
                 .BackColor = CivicCalmTheme.ColorSurface,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .Text = lastToOffice
+                .ForeColor = CivicCalmTheme.ColorInk
             }
             Try
                 If System.Threading.Thread.CurrentThread.GetApartmentState() = System.Threading.ApartmentState.STA Then
@@ -97,19 +111,41 @@ Namespace BTA_OSG
             Catch ex As System.Threading.ThreadStateException
                 ' Suppress in MTA test runners where OLE COM autocomplete is unsupported
             End Try
+            Dim seenOffices As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             If officeHistory IsNot Nothing Then
                 For Each officeName As String In officeHistory
-                    cmbTo.Items.Add(officeName)
+                    If Not String.IsNullOrWhiteSpace(officeName) AndAlso seenOffices.Add(officeName) Then
+                        cmbTo.Items.Add(officeName)
+                    End If
                 Next
             End If
+            For Each desk As String In SectionNames.DeskNames
+                If seenOffices.Add(desk) Then cmbTo.Items.Add(desk)
+            Next
+            cmbTo.Text = If(lastToOffice, "")
 
             ' A free-text action used to default to FOR_TRANSMITTAL, which is not a status
             ' code, and the connected path then regressed the document to RECEIVED. The
             ' dropdown carries the seeded status codes only; ROUTED is the neutral default.
-            cmbAction = New ComboBox With {.Dock = DockStyle.Fill, .DropDownStyle = ComboBoxStyle.DropDownList, .TabIndex = 3, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .FlatStyle = FlatStyle.Flat}
+            cmbAction = New ComboBox With {
+                .Dock = DockStyle.Fill,
+                .DropDownStyle = ComboBoxStyle.DropDownList,
+                .TabIndex = 3,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .ForeColor = CivicCalmTheme.ColorInk
+            }
             cmbAction.Items.AddRange(DocumentStatus.RouteTargetStatusCodes)
             cmbAction.SelectedIndex = 0
-            txtRemarks = New TextBox With {.Dock = DockStyle.Fill, .Multiline = True, .Text = "", .TabIndex = 4, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
+            txtRemarks = New TextBox With {
+                .Dock = DockStyle.Fill,
+                .Multiline = True,
+                .Text = "",
+                .PlaceholderText = "Optional transmittal remarks or handling notes...",
+                .TabIndex = 4,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .ForeColor = CivicCalmTheme.ColorInk,
+                .BorderStyle = BorderStyle.FixedSingle
+            }
 
             Dim flwButtons As New FlowLayoutPanel With {
                 .Dock = DockStyle.Fill,
@@ -140,9 +176,11 @@ Namespace BTA_OSG
 
             pnlCard.Controls.Add(tblLayout)
             Me.Controls.Add(pnlCard)
+            UiBuffering.EnableDeep(Me)
 
             Me.AcceptButton = btnSave
             Me.CancelButton = btnCancel
+            Me.ActiveControl = cmbTo
         End Sub
 
         Private Sub OnSave(sender As Object, e As EventArgs)
@@ -165,8 +203,8 @@ Namespace BTA_OSG
                         If Program.Coordinator IsNot Nothing Then
                             Program.Coordinator.RouteDocument(DocID, txtFrom.Text.Trim(), toOffice, cmbAction.Text, txtRemarks.Text.Trim(), StaffName, currentUserId)
                         Else
-                            EmbeddedDB.AddRoutingLog(DocID, txtFrom.Text.Trim(), toOffice, StaffName, cmbAction.Text, txtRemarks.Text.Trim())
-                            EmbeddedDB.LogAudit(StaffName, $"Routed Doc #{DocID} from {txtFrom.Text.Trim()} to {toOffice}", actionType:="ROUTE_LOGGED")
+                            EmbeddedDB.AddRoutingLog(DocID, txtFrom.Text.Trim(), toOffice, StaffName, cmbAction.Text, txtRemarks.Text.Trim(), isOffline:=True, routedByUserId:=currentUserId)
+                            EmbeddedDB.LogAudit(StaffName, $"Routed Doc #{DocID} from {txtFrom.Text.Trim()} to {toOffice}", isOffline:=True, userId:=currentUserId, actionType:="ROUTE_LOGGED")
                         End If
                     Catch ex As Exception
                         MessageBox.Show(ex.Message, "Route Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -201,8 +239,8 @@ Namespace BTA_OSG
                     If Program.Coordinator IsNot Nothing Then
                         Program.Coordinator.RouteDocument(id, fromOffice, toOffice, cmbAction.Text, txtRemarks.Text.Trim(), StaffName, currentUserId)
                     Else
-                        EmbeddedDB.AddRoutingLog(id, fromOffice, toOffice, StaffName, cmbAction.Text, txtRemarks.Text.Trim())
-                        EmbeddedDB.LogAudit(StaffName, $"Routed Doc #{id} from {fromOffice} to {toOffice}", actionType:="ROUTE_LOGGED")
+                        EmbeddedDB.AddRoutingLog(id, fromOffice, toOffice, StaffName, cmbAction.Text, txtRemarks.Text.Trim(), isOffline:=True, routedByUserId:=currentUserId)
+                        EmbeddedDB.LogAudit(StaffName, $"Routed Doc #{id} from {fromOffice} to {toOffice}", isOffline:=True, userId:=currentUserId, actionType:="ROUTE_LOGGED")
                     End If
                     routed += 1
                 Catch ex As Exception

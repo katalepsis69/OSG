@@ -7,6 +7,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/bridge_auth.php';
+require_once __DIR__ . '/../../lib/release_link.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -32,6 +33,7 @@ if (!is_array($data) || empty($data['control_number']) || empty($data['public_st
 
 $controlNumber = trim((string)$data['control_number']);
 $publicStatus = trim((string)$data['public_status']);
+$rawReleaseUrl = trim((string)($data['release_url'] ?? ''));
 
 $validStatuses = [
     'Received',
@@ -51,11 +53,20 @@ if (!in_array($publicStatus, $validStatuses, true)) {
     exit;
 }
 
+// Step 4 digital release exposes verified Google Drive HTTPS links or signed portal PDF links when approved/ready.
+$releaseUrl = null;
+if ($rawReleaseUrl !== '' && in_array($publicStatus, ['Approved', 'Ready for Release'], true)) {
+    $cleanReleaseUrl = osg_sanitize_public_release_url($rawReleaseUrl);
+    if ($cleanReleaseUrl !== '') {
+        $releaseUrl = $cleanReleaseUrl;
+    }
+}
+
 try {
     $pdo = get_db();
 
     // 1. Locate the document
-    $docStmt = $pdo->prepare('SELECT id, public_status FROM documents WHERE control_number = ?');
+    $docStmt = $pdo->prepare('SELECT id, public_status, release_url FROM documents WHERE control_number = ?');
     $docStmt->execute([$controlNumber]);
     $doc = $docStmt->fetch();
 
@@ -70,9 +81,22 @@ try {
 
     $documentId = (int)$doc['id'];
     $currentStatus = (string)$doc['public_status'];
+    $currentReleaseUrl = (string)($doc['release_url'] ?? '');
 
-    // 2. Idempotent check: if status is identical, no update needed
+    // 2. Idempotent check: skip only when both status and release link match
     if ($currentStatus === $publicStatus) {
+        if ($releaseUrl !== null && $releaseUrl !== $currentReleaseUrl) {
+            $updLink = $pdo->prepare('UPDATE documents SET release_url = ? WHERE id = ?');
+            $updLink->execute([$releaseUrl, $documentId]);
+            echo json_encode([
+                'success' => true,
+                'control_number' => $controlNumber,
+                'status' => $publicStatus,
+                'release_url_updated' => true,
+                'message' => 'Digital release link updated without duplicating milestone.'
+            ], JSON_UNESCAPED_SLASHES);
+            exit;
+        }
         echo json_encode([
             'success' => true,
             'control_number' => $controlNumber,
@@ -82,11 +106,16 @@ try {
         exit;
     }
 
-    // 3. Status has changed: transactionally update status and append unnotified milestone
+    // 3. Status has changed: transactionally update status/release link and append unnotified milestone
     $pdo->beginTransaction();
 
-    $updDoc = $pdo->prepare('UPDATE documents SET public_status = ? WHERE id = ?');
-    $updDoc->execute([$publicStatus, $documentId]);
+    if ($releaseUrl !== null) {
+        $updDoc = $pdo->prepare('UPDATE documents SET public_status = ?, release_url = ? WHERE id = ?');
+        $updDoc->execute([$publicStatus, $releaseUrl, $documentId]);
+    } else {
+        $updDoc = $pdo->prepare('UPDATE documents SET public_status = ? WHERE id = ?');
+        $updDoc->execute([$publicStatus, $documentId]);
+    }
 
     $insMs = $pdo->prepare(
         'INSERT INTO public_milestones (document_id, public_status, created_at, notified_at)

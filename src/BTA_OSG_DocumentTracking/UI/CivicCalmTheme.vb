@@ -22,32 +22,44 @@ Namespace BTA_OSG
         ' Action & Semantic Tokens
         Public Shared ReadOnly ColorPrimary As Color = ColorTranslator.FromHtml("#146A3D")
         Public Shared ReadOnly ColorPrimarySoft As Color = ColorTranslator.FromHtml("#E6F2EB")
-        Public Shared ReadOnly ColorAccentSG As Color = ColorTranslator.FromHtml("#8C6414")
+        ' Status washes keep their light tints; every foreground on a wash clears
+        ' the WCAG AAA 7:1 line AGENTS.md Rule 7 names (ratio math in DESIGN.md).
+        Public Shared ReadOnly ColorAccentSG As Color = ColorTranslator.FromHtml("#6B4E0E")
         Public Shared ReadOnly ColorAccentSoft As Color = ColorTranslator.FromHtml("#FEF9E7")
-        Public Shared ReadOnly ColorDanger As Color = ColorTranslator.FromHtml("#A93226")
+        Public Shared ReadOnly ColorDanger As Color = ColorTranslator.FromHtml("#8C281E")
         Public Shared ReadOnly ColorDangerSoft As Color = ColorTranslator.FromHtml("#FBEAE8")
 
-        ' Status & Semantic Badges
+        ' Status & Semantic Badges (soft tints kept for light banners and text-on-white surfaces)
         Public Shared ReadOnly ColorStatusRevisionBg As Color = ColorTranslator.FromHtml("#FEE2E2")
-        Public Shared ReadOnly ColorStatusRevisionFg As Color = ColorTranslator.FromHtml("#991B1B")
+        Public Shared ReadOnly ColorStatusRevisionFg As Color = ColorTranslator.FromHtml("#8A1F1F")
         Public Shared ReadOnly ColorStatusReviewBg As Color = ColorTranslator.FromHtml("#E0F2FE")
-        Public Shared ReadOnly ColorStatusReviewFg As Color = ColorTranslator.FromHtml("#0369A1")
+        Public Shared ReadOnly ColorStatusReviewFg As Color = ColorTranslator.FromHtml("#0C4A6E")
         Public Shared ReadOnly ColorStatusApprovedBg As Color = ColorTranslator.FromHtml("#D1FAE5")
-        Public Shared ReadOnly ColorStatusApprovedFg As Color = ColorTranslator.FromHtml("#065F46")
+        Public Shared ReadOnly ColorStatusApprovedFg As Color = ColorTranslator.FromHtml("#04503B")
         Public Shared ReadOnly ColorStatusReleasedBg As Color = ColorTranslator.FromHtml("#E2E8F0")
         Public Shared ReadOnly ColorStatusReleasedFg As Color = ColorTranslator.FromHtml("#1E293B")
         Public Shared ReadOnly ColorStatusReceivedBg As Color = ColorTranslator.FromHtml("#FEF3C7")
-        Public Shared ReadOnly ColorStatusReceivedFg As Color = ColorTranslator.FromHtml("#92400E")
+        Public Shared ReadOnly ColorStatusReceivedFg As Color = ColorTranslator.FromHtml("#7C3A08")
         Public Shared ReadOnly ColorStatusPendingBg As Color = ColorTranslator.FromHtml("#ECEDF0")
-        Public Shared ReadOnly ColorStatusPendingFg As Color = ColorTranslator.FromHtml("#52606B")
+        Public Shared ReadOnly ColorStatusPendingFg As Color = ColorTranslator.FromHtml("#3E4750")
         Public Shared ReadOnly ColorStatusArchivedBg As Color = ColorTranslator.FromHtml("#E2E6EA")
         Public Shared ReadOnly ColorStatusArchivedFg As Color = ColorTranslator.FromHtml("#3A4550")
+
+        ' Bold Semantic Badge Fills (WCAG AAA 7:1+ with pure white text for table pills and status chips)
+        Public Shared ReadOnly ColorBadgeText As Color = Color.White
+        Public Shared ReadOnly ColorBadgeRevisionBg As Color = ColorTranslator.FromHtml("#A61B1B")
+        Public Shared ReadOnly ColorBadgeReviewBg As Color = ColorTranslator.FromHtml("#075985")
+        Public Shared ReadOnly ColorBadgeApprovedBg As Color = ColorTranslator.FromHtml("#0E6235")
+        Public Shared ReadOnly ColorBadgeReleasedBg As Color = ColorTranslator.FromHtml("#334155")
+        Public Shared ReadOnly ColorBadgeReceivedBg As Color = ColorTranslator.FromHtml("#923E06")
+        Public Shared ReadOnly ColorBadgePendingBg As Color = ColorTranslator.FromHtml("#475569")
+        Public Shared ReadOnly ColorBadgeArchivedBg As Color = ColorTranslator.FromHtml("#3F4A54")
 
         ' Punchlist & Warning Alert Accents
         Public Shared ReadOnly ColorPunchlistBorder As Color = ColorTranslator.FromHtml("#FCA5A5")
         Public Shared ReadOnly ColorPunchlistContentFg As Color = ColorTranslator.FromHtml("#7F1D1D")
-        Public Shared ReadOnly ColorInfo As Color = ColorTranslator.FromHtml("#0369A1")
-        Public Shared ReadOnly ColorWarning As Color = ColorTranslator.FromHtml("#B45309")
+        Public Shared ReadOnly ColorInfo As Color = ColorTranslator.FromHtml("#0C4A6E")
+        Public Shared ReadOnly ColorWarning As Color = ColorTranslator.FromHtml("#7C3A08")
 
         ' Segoe UI Typography Ladder
         Public Shared ReadOnly FontFormTitle As New Font("Segoe UI", 12.0F, FontStyle.Bold)
@@ -85,7 +97,7 @@ Namespace BTA_OSG
                 .Font = FontFieldLabel,
                 .Cursor = Cursors.Hand,
                 .TextAlign = ContentAlignment.MiddleCenter,
-                .Padding = New Padding(6, 0, 6, 0)
+                .Padding = New Padding(8, 0, 10, 0)
             }
             If margin.HasValue Then
                 btn.Margin = margin.Value

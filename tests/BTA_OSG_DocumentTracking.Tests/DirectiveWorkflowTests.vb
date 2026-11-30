@@ -19,6 +19,30 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
+        Public Sub DefaultSectionForCategory_AlwaysReturnsAListedDesk()
+            ' The mapper, the filter combos, and the analytics seeding share
+            ' SectionNames.DeskNames; a new desk must be added there, not just here.
+            Dim codes As String() = {"REG_COMM", "COMMUNICATION", "REGULAR COMMUNICATION", "LEG", "LEGISLATIVE", "FIN", "FINANCE", "TRAVEL", "TRAVEL ORDER", "TO", "", Nothing, "SOMETHING NEW"}
+            For Each code In codes
+                Dim section = DocumentService.GetDefaultSectionForCategory(code)
+                Assert.IsTrue(Array.IndexOf(SectionNames.DeskNames, section) >= 0,
+                              "Category """ & If(code, "<null>") & """ must land on a listed desk, got """ & section & """.")
+            Next
+        End Sub
+
+        <TestMethod>
+        Public Sub DirectiveDisplayNames_EveryEntryMapsExceptImmediate()
+            For Each name In DesktopDataCoordinator.DirectiveDisplayNames
+                Dim code = DesktopDataCoordinator.DirectiveCodeFor(name)
+                If name = DesktopDataCoordinator.DirectiveNameImmediate Then
+                    Assert.AreEqual("IMMEDIATE_ACTION", code, "The immediate entry maps to the no-side-effect type.")
+                Else
+                    Assert.AreNotEqual("IMMEDIATE_ACTION", code, "Every other canonical name must map to its seeded type, not the fallback.")
+                End If
+            Next
+        End Sub
+
+        <TestMethod>
         Public Sub EmbeddedDB_FullRevisionLoop_TransitionsCorrectly()
             EmbeddedDB.Initialize()
             Dim docCode = EmbeddedDB.GenerateDocCode("Regular Communication")

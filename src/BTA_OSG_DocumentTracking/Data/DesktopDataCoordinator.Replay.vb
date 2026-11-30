@@ -423,6 +423,7 @@ Namespace BTA_OSG
                 Try
                     Dim docId As Integer
                     Dim directiveText As String
+                    Dim assignedTo As String
                     Dim notes As String
                     Dim issuedBy As Integer?
                     Dim code As String
@@ -430,6 +431,7 @@ Namespace BTA_OSG
                     SyncLock EmbeddedDB.SyncRoot
                         docId = CInt(row("DocumentID"))
                         directiveText = row("SGDirective").ToString()
+                        assignedTo = If(row.Table.Columns.Contains("AssignedTo") AndAlso Not IsDBNull(row("AssignedTo")), row("AssignedTo").ToString(), "")
                         notes = row("Notes").ToString()
                         issuedBy = ReplayUserId(row, "IssuedByUserID")
                         code = If(row.Table.Columns.Contains("DirectiveCode") AndAlso Not IsDBNull(row("DirectiveCode")), row("DirectiveCode").ToString(), "")
@@ -465,8 +467,10 @@ Namespace BTA_OSG
                         .IssuedByUserID = issuedBy.Value,
                         .IssuedAtUTC = issuedAtUtc,
                         .IsActive = True,
-                        .Remarks = notes
+                        .Remarks = notes,
+                        .AssignedTo = assignedTo
                     }
+                    Dim parentDoc = AppStartup.DocumentRepo.GetById(docId)
                     ' Insert and audit are one fact, same as the connected IssueDirective: an
                     ' audit failure after a bare commit would leave the row pending and the
                     ' next tick would file the directive a second time.
@@ -475,7 +479,11 @@ Namespace BTA_OSG
                             Try
                                 AppStartup.DirectiveRepo.Insert(directive, tx)
                                 If AppStartup.AuditService IsNot Nothing Then
-                                    AppStartup.AuditService.LogEvent("DIRECTIVE_ADDED", "Directive", docId.ToString(), Nothing, Nothing, Nothing, True, Nothing, tx)
+                                    AppStartup.AuditService.LogEvent("DIRECTIVE_ADDED", "Directive", docId.ToString(),
+                                                                   If(parentDoc IsNot Nothing, parentDoc.DocCode, Nothing),
+                                                                   Nothing,
+                                                                   "{""Directive"":""" & AuditService.JsonText(directiveText) & """,""AssignedTo"":""" & AuditService.JsonText(assignedTo) & """}",
+                                                                   True, Nothing, tx)
                                 End If
                                 tx.Commit()
                             Catch

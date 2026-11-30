@@ -25,8 +25,13 @@ Namespace BTA_OSG
         Function AcknowledgeBatchImportAsync(controlNumbers As IEnumerable(Of String)) As Task(Of Boolean)
 
         ''' <summary>
-        ''' Pushes a public status update and logs a public milestone on the external portal.
+        ''' Pushes a public status update and optional digital release URL to the external portal.
         ''' </summary>
-        Function PushPublicStatusAsync(controlNumber As String, publicStatus As String) As Task(Of Boolean)
+        Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing) As Task(Of Boolean)
+
+        ''' <summary>
+        ''' Uploads a signed/approved PDF copy directly to the public portal and returns its release download link.
+        ''' </summary>
+        Function UploadReleasePdfAsync(controlNumber As String, filePath As String) As Task(Of String)
     End Interface
 End Namespace

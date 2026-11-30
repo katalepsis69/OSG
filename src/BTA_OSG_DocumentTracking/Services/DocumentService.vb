@@ -27,13 +27,13 @@ Namespace BTA_OSG
         End Sub
 
         Public Shared Function GetDefaultSectionForCategory(categoryCode As String) As String
-            If String.IsNullOrWhiteSpace(categoryCode) Then Return "Records Section"
+            If String.IsNullOrWhiteSpace(categoryCode) Then Return SectionNames.Records
             Select Case categoryCode.Trim().ToUpperInvariant()
-                Case "REG_COMM", "COMMUNICATION", "REGULAR COMMUNICATION" : Return "Secretariat"
-                Case "LEG", "LEGISLATIVE" : Return "Legislative Section"
-                Case "FIN", "FINANCE" : Return "Finance Section"
-                Case "TRAVEL", "TRAVEL ORDER", "TO" : Return "Travel Section"
-                Case Else : Return "Records Section"
+                Case "REG_COMM", "COMMUNICATION", "REGULAR COMMUNICATION" : Return SectionNames.Secretariat
+                Case "LEG", "LEGISLATIVE" : Return SectionNames.Legislative
+                Case "FIN", "FINANCE" : Return SectionNames.Finance
+                Case "TRAVEL", "TRAVEL ORDER", "TO" : Return SectionNames.Travel
+                Case Else : Return SectionNames.Records
             End Select
         End Function
 
@@ -81,12 +81,13 @@ Namespace BTA_OSG
 
             If Not String.IsNullOrWhiteSpace(preferredDocCode) Then
                 doc.DocCode = preferredDocCode.Trim().ToUpperInvariant()
+                Dim resolvedTypeCode = If(docType IsNot Nothing, docType.TypeCode, typeCode)
                 Try
                     Dim preferredId As Integer = _docRepo.Insert(doc, transaction)
                     doc.DocumentID = preferredId
                     ' The offline number skipped the counter, so the counter has to be told.
                     _seqRepo.RaiseSequenceTo(doc.DocCode, prefix, transaction)
-                    LogCreated(doc, registeredByUserId, transaction)
+                    LogCreated(doc, resolvedTypeCode, registeredByUserId, transaction)
                     Return doc
                 Catch dup As Microsoft.Data.SqlClient.SqlException When IsDuplicateKey(dup)
                     ' Another workstation's sequence already minted this number offline;
@@ -98,16 +99,16 @@ Namespace BTA_OSG
             doc.DocCode = code
             Dim newId As Integer = _docRepo.Insert(doc, transaction)
             doc.DocumentID = newId
-            LogCreated(doc, registeredByUserId, transaction)
+            LogCreated(doc, If(docType IsNot Nothing, docType.TypeCode, typeCode), registeredByUserId, transaction)
             Return doc
         End Function
 
-        Private Sub LogCreated(doc As Document, registeredByUserId As Integer, transaction As Microsoft.Data.SqlClient.SqlTransaction)
+        Private Sub LogCreated(doc As Document, typeCode As String, registeredByUserId As Integer, transaction As Microsoft.Data.SqlClient.SqlTransaction)
             If _auditService IsNot Nothing Then
                 ' JSON snapshot per AGENTS.md Rule 4: the row records what was filed, not
                 ' just that a filing happened.
                 _auditService.LogEvent("DOCUMENT_CREATED", "Document", doc.DocumentID.ToString(), doc.DocCode, Nothing,
-                                       "{""Title"":""" & AuditService.JsonText(doc.Title) & """,""Type"":""" & AuditService.JsonText(doc.DocCode) & """,""Status"":""" & AuditService.JsonText(DesktopDataCoordinator.StatusCodeFor(doc.StatusID)) & """}",
+                                       "{""Title"":""" & AuditService.JsonText(doc.Title) & """,""Type"":""" & AuditService.JsonText(typeCode) & """,""Status"":""" & AuditService.JsonText(DesktopDataCoordinator.StatusCodeFor(doc.StatusID)) & """}",
                                        True, Nothing, transaction)
             End If
         End Sub
@@ -124,13 +125,13 @@ Namespace BTA_OSG
             Select Case statusCode.Trim().ToUpperInvariant()
                 Case "RECEIVED"
                     Return "Received"
-                Case "FOR_REVIEW", "PENDING_REVIEW"
+                Case "FOR_REVIEW", "PENDING_REVIEW", "PENDING_SG"
                     Return "Under Review"
-                Case "FOR_REVISION", "REVISION_REQUESTED", "PROCESSING"
+                Case "ROUTED", "IN_PROGRESS", "FOR_REVISION", "REVISION_REQUESTED", "PROCESSING"
                     Return "For Processing"
                 Case "APPROVED"
                     Return "Approved"
-                Case "RELEASED", "FILED"
+                Case "RELEASED", "FILED", "COMPLETED", "ARCHIVED"
                     Return "Ready for Release"
                 Case "REJECTED", "CANCELLED"
                     Return "Rejected"
@@ -173,7 +174,7 @@ Namespace BTA_OSG
                 .DocumentTypeID = typeId,
                 .FlowDirection = "INCOMING",
                 .OriginOffice = origin,
-                .DestinationOffice = "Office of the Secretary-General",
+                .DestinationOffice = SectionNames.SGOffice,
                 .AssignedSection = assignedSec,
                 .StatusID = statusId,
                 .ReceivedDate = submission.CreatedAt,
@@ -243,18 +244,31 @@ Namespace BTA_OSG
             Return doc
         End Function
 
+        Public Shared Function SanitizePublicReleaseUrl(url As String) As String
+            If String.IsNullOrWhiteSpace(url) Then Return ""
+            Dim trimmed = url.Trim()
+            ' Portal-hosted signed download URLs generated by upload.php are relative and HMAC-verified.
+            If trimmed.StartsWith("download.php?", StringComparison.Ordinal) AndAlso trimmed.Contains("&sig=", StringComparison.Ordinal) Then
+                Return trimmed
+            End If
+            If Not trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) Then Return ""
+            Dim err As String = ""
+            Return If(EmbeddedDB.ValidateGDriveURL(trimmed, err), trimmed, "")
+        End Function
+
         ''' <summary>
         ''' Safe, non-blocking fire-and-forget public portal status push conforming to the isolation invariant:
         ''' No portal network failure or outage may ever crash or block internal workflows.
         ''' </summary>
-        Public Shared Sub PushPortalStatusSafe(externalControlNumber As String, statusCode As String, Optional portalBridge As IPortalBridge = Nothing)
+        Public Shared Sub PushPortalStatusSafe(externalControlNumber As String, statusCode As String, Optional portalBridge As IPortalBridge = Nothing, Optional releaseUrl As String = Nothing)
             If String.IsNullOrWhiteSpace(externalControlNumber) Then Return
             Dim bridge = If(portalBridge, AppStartup.PortalBridgeClient)
             If bridge Is Nothing Then Return
             Dim publicStatus = MapToPublicStatus(statusCode)
+            Dim safeReleaseUrl = If(publicStatus = "Approved" OrElse publicStatus = "Ready for Release", SanitizePublicReleaseUrl(releaseUrl), "")
             Task.Run(Async Function()
                          Try
-                             Await bridge.PushPublicStatusAsync(externalControlNumber, publicStatus).ConfigureAwait(False)
+                             Await bridge.PushPublicStatusAsync(externalControlNumber, publicStatus, safeReleaseUrl).ConfigureAwait(False)
                          Catch ex As Exception
                              ' Resilient isolation invariant
                          End Try
@@ -262,26 +276,34 @@ Namespace BTA_OSG
         End Sub
 
         ''' <summary>
-        ''' The external control number a portal push is keyed on: the SQL row's value,
-        ''' falling back to the cache's Documents mirror when the repo cannot answer
-        ''' (offline, or the row is gone).
+        ''' The external control number a portal push is keyed on (and validated public
+        ''' HTTPS release URL when attached): SQL row first, falling back to the cache.
         ''' </summary>
-        Friend Shared Function ResolveExternalControlNumber(docRepo As DocumentRepository, docId As Integer) As String
+        Friend Shared Function ResolvePortalNotificationTarget(docRepo As DocumentRepository, docId As Integer) As (ExternalControlNumber As String, ReleaseUrl As String)
             Dim extCn As String = ""
+            Dim gdriveUrl As String = ""
             Try
                 Dim doc = docRepo.GetById(docId)
-                If doc IsNot Nothing Then extCn = doc.ExternalControlNumber
+                If doc IsNot Nothing Then
+                    extCn = doc.ExternalControlNumber
+                    gdriveUrl = doc.GoogleDriveUrl
+                End If
             Catch
                 ' Offline fallback
             End Try
 
             If String.IsNullOrWhiteSpace(extCn) Then
                 Dim rows = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId)
-                If rows.Length > 0 AndAlso rows(0).Table.Columns.Contains("ExternalControlNumber") AndAlso Not IsDBNull(rows(0)("ExternalControlNumber")) Then
-                    extCn = rows(0)("ExternalControlNumber").ToString()
+                If rows.Length > 0 Then
+                    If rows(0).Table.Columns.Contains("ExternalControlNumber") AndAlso Not IsDBNull(rows(0)("ExternalControlNumber")) Then
+                        extCn = rows(0)("ExternalControlNumber").ToString()
+                    End If
+                    If String.IsNullOrWhiteSpace(gdriveUrl) AndAlso rows(0).Table.Columns.Contains("GDriveURL") AndAlso Not IsDBNull(rows(0)("GDriveURL")) Then
+                        gdriveUrl = rows(0)("GDriveURL").ToString()
+                    End If
                 End If
             End If
-            Return extCn
+            Return (extCn, SanitizePublicReleaseUrl(gdriveUrl))
         End Function
     End Class
 End Namespace

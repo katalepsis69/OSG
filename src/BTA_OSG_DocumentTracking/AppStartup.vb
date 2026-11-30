@@ -44,6 +44,13 @@ Namespace BTA_OSG
             ReferenceDataRepo = New ReferenceDataRepository(ConnectionFactory)
             
             ' Wire services
+            If Settings.PortalSettings IsNot Nothing AndAlso Settings.PortalSettings.PortalEnabled AndAlso String.IsNullOrWhiteSpace(Settings.PortalSettings.BridgeKey) Then
+                Dim localSecrets = PortalServerManager.LoadLocalSecrets()
+                Dim fileBridgeKey As String = Nothing
+                If localSecrets.TryGetValue("BRIDGE_SECRET_KEY", fileBridgeKey) AndAlso Not String.IsNullOrWhiteSpace(fileBridgeKey) Then
+                    Settings.PortalSettings.BridgeKey = fileBridgeKey
+                End If
+            End If
             AuditService = New AuditService(AuditRepo)
             PortalBridgeClient = New PortalBridge(Settings.PortalSettings, auditService:=AuditService)
             AuthService = New AuthenticationService(UserRepo, AuditRepo, Settings.RfidSettings)

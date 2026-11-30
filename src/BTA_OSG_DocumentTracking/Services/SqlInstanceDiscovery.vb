@@ -138,7 +138,7 @@ Namespace BTA_OSG
         Public Shared Function Probe(server As String, port As Integer?, user As String, password As String) As ProbeResult
             Dim b As New SqlConnectionStringBuilder()
             b.DataSource = If(port.HasValue, server & "," & port.Value.ToString(), server)
-            b.InitialCatalog = "BTA_OSG_DB"
+            b.InitialCatalog = DatabaseProvisioner.AppDatabaseName
             b.ConnectTimeout = 2
             b.Encrypt = True
             b.TrustServerCertificate = True

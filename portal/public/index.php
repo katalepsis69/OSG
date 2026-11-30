@@ -153,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Dispatch verification email
             // The OTP lives in the email body only: subject lines propagate into mail
             // provider logs, desktop search indexes, and notification previews.
-            $subject = 'Verify your email to complete your BTA OSG document submission';
+            $subject = 'Verify your email to complete your BTA OSG document registration';
             $html = '
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
                 <div style="background-color: #0f2a4a; padding: 20px; color: #ffffff; text-align: center;">
@@ -162,7 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
                 <div style="padding: 24px; border: 1px solid #cbd5e1; background-color: #ffffff;">
                     <p>Dear <strong>' . htmlspecialchars($formData['full_name'], ENT_QUOTES, 'UTF-8') . '</strong>,</p>
-                    <p>Thank you for submitting your document to the BTA OSG. To complete your submission and receive your official control number, please verify your email address using the one-time code below:</p>
+                    <p>Thank you for registering your document with the BTA OSG. To complete your registration and receive your official control number, please verify your email address using the one-time code below:</p>
                     <div style="margin: 24px 0; text-align: center;">
                         <span style="display: inline-block; font-family: monospace; font-size: 2rem; font-weight: bold; letter-spacing: 0.5rem; background-color: #f1f5f9; padding: 12px 24px; border: 1px solid #cbd5e1; border-radius: 6px; color: #0f2a4a;">
                             ' . htmlspecialchars($otpCode, ENT_QUOTES, 'UTF-8') . '
@@ -170,12 +170,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </div>
                     <p style="font-size: 0.875rem; color: #64748b;">This verification code is valid for <strong>10 minutes</strong>. Do not share this code with anyone.</p>
                     <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
-                    <p style="font-size: 0.8125rem; color: #64748b;">If you did not initiate this document submission, you can safely ignore this email.</p>
+                    <p style="font-size: 0.8125rem; color: #64748b;">If you did not initiate this document registration, you can safely ignore this email.</p>
                 </div>
             </div>';
 
             $mailRes = send_brevo_mail($formData['email'], $formData['full_name'], $subject, $html);
             if (!$mailRes['success']) {
+                // Clean up uncommitted/unreachable pending submission so failed sends do not leave orphans.
+                try {
+                    $pdo->prepare('DELETE FROM otp_codes WHERE submission_id = ?')->execute([$submissionId]);
+                    $pdo->prepare('DELETE FROM pending_submissions WHERE id = ?')->execute([$submissionId]);
+                } catch (Throwable $cleanupEx) {
+                    error_log('[Submission Cleanup Warning] ' . $cleanupEx->getMessage());
+                }
                 // Details go to the server log only: provider diagnostics on the public
                 // page leak the mail provider's error text to anonymous visitors.
                 $mailErr = $mailRes['error'] ?? 'Unknown mail error';
@@ -213,7 +220,7 @@ $activePage = 'index';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Submit Document - OSGPortal Public Intake</title>
+    <title>Submit Document - OSG Portal Public Intake</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <link rel="stylesheet" href="css/portal.css?v=<?= filemtime(__DIR__ . '/css/portal.css') ?>">
 </head>
@@ -225,7 +232,7 @@ $activePage = 'index';
             <div class="portal-brand">
                 <span class="portal-brand-sub">Republic of the Philippines &bull; Bangsamoro Autonomous Region in Muslim Mindanao</span>
                 <span class="portal-brand-title">Bangsamoro Transition Authority</span>
-                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSGPortal Public Intake</span>
+                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSG Portal Public Intake</span>
             </div>
             <nav class="portal-nav" aria-label="Public Portal Navigation">
                 <a href="index.php" class="portal-nav-link <?= ($activePage === 'index') ? 'active' : '' ?>"<?= ($activePage === 'index') ? ' aria-current="page"' : '' ?>>Submit Document</a>
@@ -272,7 +279,7 @@ $activePage = 'index';
             <?php endif; ?>
 
             <?php if (!empty($errors)): ?>
-                <div class="portal-alert portal-alert-danger" role="alert">
+                <div class="portal-alert portal-alert-danger" role="alert" id="form-error-summary" tabindex="-1">
                     <span class="portal-alert-title">Please review the following errors:</span>
                     <ul style="margin-left: 1.25rem; margin-top: 0.25rem;">
                         <?php foreach ($errors as $error): ?>
@@ -282,8 +289,7 @@ $activePage = 'index';
                 </div>
             <?php endif; ?>
 
-            <form action="index.php" method="POST" novalidate
-                  onsubmit="if (this.dataset.busy) { return false; } this.dataset.busy = '1'; var b = this.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Submitting...'; }">
+            <form action="index.php" method="POST" id="intakeForm" novalidate>
                 <!-- CSRF token -->
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(portal_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
 
@@ -302,10 +308,10 @@ $activePage = 'index';
                                 Full Name / Authorized Representative <span class="required">*</span>
                             </label>
                             <input type="text" id="full_name" name="full_name" class="portal-input"
-                                   maxlength="150" required autocomplete="name"
+                                   maxlength="150" required autocomplete="name" aria-describedby="full_name_help"
                                    value="<?= htmlspecialchars($formData['full_name'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="e.g. Juan Dela Cruz">
-                            <p class="portal-help-text">Individual submitting the document or representing an organization.</p>
+                            <p class="portal-help-text" id="full_name_help">Individual submitting the document or representing an organization.</p>
                         </div>
                     </div>
 
@@ -314,14 +320,14 @@ $activePage = 'index';
                             <label class="portal-label" for="gender">
                                 Requester Gender (GAD Demographic) <span class="required">*</span>
                             </label>
-                            <select id="gender" name="gender" class="portal-select" required>
+                            <select id="gender" name="gender" class="portal-select" required aria-describedby="gender_help">
                                 <?php foreach ($allowedGenders as $val => $lbl): ?>
                                     <option value="<?= $val ?>" <?= $formData['gender'] === $val ? 'selected' : '' ?>>
                                         <?= htmlspecialchars($lbl, ENT_QUOTES, 'UTF-8') ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <p class="portal-help-text">Used for Gender and Development (GAD) compliance and statistics.</p>
+                            <p class="portal-help-text" id="gender_help">Used for Gender and Development (GAD) compliance and statistics.</p>
                         </div>
                     </div>
 
@@ -332,10 +338,10 @@ $activePage = 'index';
                                 Official Email Address <span class="required">*</span>
                             </label>
                             <input type="email" id="email" name="email" class="portal-input"
-                                   maxlength="190" required autocomplete="email"
+                                   maxlength="190" required autocomplete="email" aria-describedby="email_help"
                                    value="<?= htmlspecialchars($formData['email'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="juan.delacruz@example.com">
-                            <p class="portal-help-text">A one-time verification code and official tracking receipt will be sent here.</p>
+                            <p class="portal-help-text" id="email_help">A 6-digit verification code and official tracking receipt will be sent here.</p>
                         </div>
                     </div>
 
@@ -345,10 +351,10 @@ $activePage = 'index';
                                 Mobile Phone Number <span class="required">*</span>
                             </label>
                             <input type="tel" id="phone" name="phone" class="portal-input"
-                                   maxlength="20" required autocomplete="tel"
+                                   maxlength="20" required autocomplete="tel" aria-describedby="phone_help"
                                    value="<?= htmlspecialchars($formData['phone'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="0917 123 4567">
-                            <p class="portal-help-text">Philippine mobile format (e.g. 0917 123 4567 or +63 917 123 4567).</p>
+                            <p class="portal-help-text" id="phone_help">Philippine mobile format (e.g. 0917 123 4567 or +63 917 123 4567).</p>
                         </div>
                     </div>
 
@@ -360,16 +366,15 @@ $activePage = 'index';
                             <label class="portal-label" for="category">
                                 Document Classification / Category <span class="required">*</span>
                             </label>
-                            <select id="category" name="category" class="portal-select" required>
+                            <select id="category" name="category" class="portal-select" required aria-describedby="category_help">
                                 <?php foreach ($allowedCategories as $code => $label): ?>
                                     <option value="<?= $code ?>" <?= $formData['category'] === $code ? 'selected' : '' ?>>
                                         <?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <p class="portal-help-text">
-                                COMM covers general correspondence and endorsements, LEG legal opinions and legislative measures,
-                                FIN financial and budgetary submissions, TO special orders and travel directives.
+                            <p class="portal-help-text" id="category_help">
+                                Choose COMM (General), LEG (Legal/Legislative), FIN (Financial/Budgetary), or TO (Special Orders/Travel).
                             </p>
                         </div>
                     </div>
@@ -381,20 +386,10 @@ $activePage = 'index';
                                 Document Title / Subject <span class="required">*</span>
                             </label>
                             <input type="text" id="document_title" name="document_title" class="portal-input"
-                                   maxlength="255" required
+                                   maxlength="255" required aria-describedby="document_title_help"
                                    value="<?= htmlspecialchars($formData['document_title'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="e.g. Formal Request for Legal Opinion on Parliamentary Bill No. 45">
-                            <p class="portal-help-text">Brief, descriptive title or subject matter of the document.</p>
-                        </div>
-                    </div>
-
-                    <!-- Row 4: Digital Intake Notice Callout -->
-                    <div class="portal-col-12">
-                        <div class="portal-alert portal-alert-info">
-                            <div class="portal-alert-title">After You Submit</div>
-                            <div>
-                                Verified registrations enter the Records Section intake queue immediately. Your official External Control Number is issued by email and unlocks live tracking on this portal.
-                            </div>
+                            <p class="portal-help-text" id="document_title_help">Brief, descriptive title or subject matter of the document.</p>
                         </div>
                     </div>
 
@@ -423,26 +418,25 @@ $activePage = 'index';
     <aside class="portal-layout-sidebar" aria-label="Intake Information and Guidelines">
         <div class="portal-sidebar-card">
             <div class="portal-sidebar-title">
-                <span>Public Intake Steps</span>
+                <span>Before You Submit</span>
             </div>
             <ul class="portal-sidebar-list">
                 <li>
-                    <span class="portal-sidebar-badge">Step 1</span>
-                    <span><strong>Submit Details:</strong> Fill out representative details, category, and document subject matter.</span>
+                    <span class="portal-side-mark portal-side-mark-success">&#10003;</span>
+                    <span><strong>Active Email Access:</strong> Needed immediately to verify your 6-digit one-time code and receive your receipt.</span>
                 </li>
                 <li>
-                    <span class="portal-sidebar-badge">Step 2</span>
-                    <span><strong>Verify Email:</strong> Enter the 6-digit one-time code sent to your official email.</span>
+                    <span class="portal-side-mark portal-side-mark-success">&#10003;</span>
+                    <span><strong>Valid PH Mobile:</strong> Use an active 09XX or +63 9XX number for Records Section coordination.</span>
                 </li>
                 <li>
-                    <span class="portal-sidebar-badge">Step 3</span>
-                    <span><strong>Track Online:</strong> Receive your official External Control Number and monitor live progress online.</span>
-                </li>
-                <li>
-                    <span class="portal-sidebar-badge">Step 4</span>
-                    <span><strong>Digital Document Release:</strong> Receive your officially approved document and electronic endorsement digitally once processed.</span>
+                    <span class="portal-side-mark portal-side-mark-success">&#10003;</span>
+                    <span><strong>Instant Control Number:</strong> Issued once verified so you can monitor routing live online.</span>
                 </li>
             </ul>
+            <a href="track.php" class="portal-btn portal-btn-secondary portal-btn-block">
+                Already Submitted? Track Status
+            </a>
         </div>
 
         <div class="portal-sidebar-card">
@@ -460,18 +454,8 @@ $activePage = 'index';
                 (Excluding official holidays)
             </div>
             <p class="portal-sidebar-text">
-                For inquiries regarding tracking, routing verification, or document status:
+                For inquiries regarding tracking, routing verification, or document status, visit the OSG Records Section window during operating hours or contact the desk using the directory posted at the Parliament Building.
             </p>
-            <!-- PLACEHOLDER CONTACT POINTS: not yet confirmed by the office. Do not
-                 publish to production until real channels replace them. -->
-            <div class="portal-info-item">
-                <span class="portal-info-label">Email:</span>
-                osg.records@bta.gov.ph <small>(to be confirmed)</small>
-            </div>
-            <div class="portal-info-item">
-                <span class="portal-info-label">Trunkline:</span>
-                (064) 552-1234 loc. 104 <small>(to be confirmed)</small>
-            </div>
         </div>
     </aside>
 </div>
@@ -533,6 +517,97 @@ $activePage = 'index';
             if (phoneInput.value) {
                 phoneInput.value = formatPhone(phoneInput.value);
             }
+        }
+
+        var errorSummary = document.getElementById('form-error-summary');
+        if (errorSummary) {
+            errorSummary.focus();
+        }
+
+        var intakeForm = document.getElementById('intakeForm');
+        if (intakeForm) {
+            function clearFieldError(el) {
+                if (!el) return;
+                el.removeAttribute('aria-invalid');
+                var container = el.closest('.portal-form-group, .portal-col-12');
+                if (!container) return;
+                var prev = container.querySelector('.portal-field-error');
+                if (prev) prev.remove();
+            }
+
+            function setFieldError(el, msg) {
+                if (!el) return;
+                el.setAttribute('aria-invalid', 'true');
+                var container = el.closest('.portal-form-group, .portal-col-12');
+                if (!container) return;
+                var prev = container.querySelector('.portal-field-error');
+                if (prev) prev.remove();
+                var err = document.createElement('p');
+                err.className = 'portal-field-error';
+                err.textContent = msg;
+                container.appendChild(err);
+            }
+
+            ['full_name', 'email', 'phone', 'document_title', 'privacy_consent'].forEach(function(id) {
+                var el = document.getElementById(id);
+                if (el) {
+                    el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', function() {
+                        clearFieldError(el);
+                    });
+                }
+            });
+
+            intakeForm.addEventListener('submit', function(e) {
+                if (intakeForm.dataset.busy) {
+                    e.preventDefault();
+                    return;
+                }
+                var fullName = document.getElementById('full_name');
+                var email = document.getElementById('email');
+                var phone = document.getElementById('phone');
+                var docTitle = document.getElementById('document_title');
+                var consent = document.getElementById('privacy_consent');
+                var firstInvalid = null;
+
+                [fullName, email, phone, docTitle, consent].forEach(clearFieldError);
+
+                if (fullName && fullName.value.trim() === '') {
+                    setFieldError(fullName, 'Please enter your full name.');
+                    firstInvalid = firstInvalid || fullName;
+                }
+                if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) {
+                    setFieldError(email, 'Please enter a valid email address.');
+                    firstInvalid = firstInvalid || email;
+                }
+                if (phone) {
+                    var cleanPhone = phone.value.replace(/[\s\-]/g, '');
+                    if (!/^(09\d{9}|\+639\d{9})$/.test(cleanPhone)) {
+                        setFieldError(phone, 'Enter a valid Philippine mobile number (0917 123 4567 or +63 917 123 4567).');
+                        firstInvalid = firstInvalid || phone;
+                    }
+                }
+                if (docTitle && docTitle.value.trim() === '') {
+                    setFieldError(docTitle, 'Please enter the document title or subject.');
+                    firstInvalid = firstInvalid || docTitle;
+                }
+                if (consent && !consent.checked) {
+                    setFieldError(consent, 'You must agree to the Data Privacy Act (RA 10173) consent statement.');
+                    firstInvalid = firstInvalid || consent;
+                }
+
+                if (firstInvalid) {
+                    e.preventDefault();
+                    firstInvalid.focus();
+                    return;
+                }
+
+                intakeForm.dataset.busy = '1';
+                var btn = intakeForm.querySelector('button[type="submit"]');
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = 'Submitting...';
+                }
+            });
         }
     });
     </script>

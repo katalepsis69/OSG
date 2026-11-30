@@ -5,6 +5,8 @@ Imports System
 Imports System.Collections.Generic
 Imports System.Diagnostics
 Imports System.Drawing
+Imports System.IO
+Imports System.Threading.Tasks
 Imports System.Windows.Forms
 
 Namespace BTA_OSG
@@ -16,9 +18,13 @@ Namespace BTA_OSG
                 btnResubmit.Visible = False
                 btnApprove.Visible = False
                 btnRelease.Visible = False
+                If btnArchive IsNot Nothing Then btnArchive.Visible = False
+                If btnReopen IsNot Nothing Then btnReopen.Visible = False
                 btnVoid.Visible = False
                 btnRoute.Enabled = False
                 btnMove.Enabled = False
+                If btnAttachLink IsNot Nothing Then btnAttachLink.Enabled = False
+                btnLaunchPdf.Enabled = False
                 Return
             End If
 
@@ -48,6 +54,7 @@ Namespace BTA_OSG
             ' completed document has left the active workflow and cannot be re-routed.
             btnRoute.Enabled = canRouteUser AndAlso Not DocumentStatus.IsTerminalStatus(status)
             btnMove.Enabled = canMoveUser
+            If btnAttachLink IsNot Nothing Then btnAttachLink.Enabled = canSoftCopyUser AndAlso status = "RELEASED"
             btnLaunchPdf.Enabled = canSoftCopyUser
 
             Dim assignedSec = DocRow("AssignedSection").ToString()
@@ -61,16 +68,26 @@ Namespace BTA_OSG
             ' document that already left the active workflow.
             btnVoid.Visible = DesktopDataCoordinator.IsVoidAuthorized(role) AndAlso Not DocumentStatus.IsTerminalStatus(status)
 
-            ' Sec Gen / Manager can approve if document is under review or received
-            btnApprove.Visible = isManager AndAlso (status = "FOR_REVIEW" OrElse status.Contains("REVIEW") OrElse status = "RECEIVED")
+            ' Sec Gen / Manager can approve while under review, received, routed, or in progress
+            btnApprove.Visible = isManager AndAlso (status = "FOR_REVIEW" OrElse status.Contains("REVIEW") OrElse status = "RECEIVED" OrElse status = "ROUTED" OrElse status = "IN_PROGRESS")
 
             ' Resubmit is visible if status is FOR_REVISION and user belongs to assigned section or is manager
             Dim canResubmit As Boolean = (status = "FOR_REVISION" OrElse status.Contains("REVISION")) AndAlso (isManager OrElse role = assignedSec OrElse userSection = assignedSec)
             btnResubmit.Visible = canResubmit
 
             ' Release is visible if approved and user is Records Section or manager
-            Dim canRelease As Boolean = (status = "APPROVED") AndAlso (isManager OrElse role = "Records Section" OrElse userSection = "Records Section")
+            Dim canRelease As Boolean = (status = "APPROVED") AndAlso (isManager OrElse role = SectionNames.Records OrElse userSection = SectionNames.Records)
             btnRelease.Visible = canRelease
+
+            ' Step 5 Central Archival: complete RELEASED documents once filed in Records archive
+            If btnArchive IsNot Nothing Then
+                btnArchive.Visible = (status = "RELEASED") AndAlso (isManager OrElse role = SectionNames.Records OrElse userSection = SectionNames.Records)
+            End If
+
+            ' Reopen is restricted to managers when an approved/released/filed document requires renewed review
+            If btnReopen IsNot Nothing Then
+                btnReopen.Visible = isManager AndAlso status <> "CANCELLED" AndAlso (status = "APPROVED" OrElse DocumentStatus.IsTerminalStatus(status))
+            End If
         End Sub
 
         Private Function GetCurrentDocumentObject() As Document
@@ -102,10 +119,18 @@ Namespace BTA_OSG
         ''' connected write cannot verify the shown status (unknown code), the caller must
         ''' refuse instead of writing unguarded: 0 would mean "no guard" server-side.
         ''' </summary>
+        Private Shared Function IsLiveSqlConnected() As Boolean
+            Return Program.IsDatabaseConnected AndAlso Program.Coordinator IsNot Nothing AndAlso Program.Coordinator.IsDatabaseConnected
+        End Function
+
         Private Function ExpectedFromStatusId() As Integer
-            If AppStartup.ReferenceDataRepo Is Nothing Then Return 0
-            Dim status = AppStartup.ReferenceDataRepo.GetStatusByCode(DocRow("CurrentStatus").ToString())
-            Return If(status IsNot Nothing, status.StatusID, 0)
+            If Not IsLiveSqlConnected() OrElse AppStartup.ReferenceDataRepo Is Nothing Then Return 0
+            Try
+                Dim status = AppStartup.ReferenceDataRepo.GetStatusByCode(DocRow("CurrentStatus").ToString())
+                Return If(status IsNot Nothing, status.StatusID, 0)
+            Catch
+                Return 0
+            End Try
         End Function
 
         ''' <summary>
@@ -114,7 +139,7 @@ Namespace BTA_OSG
         ''' degrade to "no guard", so the action is refused with a refresh hint instead.
         ''' </summary>
         Private Function StatusUnverifiableForConnectedWrite() As Boolean
-            If Program.Coordinator Is Nothing OrElse Not Program.IsDatabaseConnected Then Return False
+            If Not IsLiveSqlConnected() Then Return False
             If AppStartup.ReferenceDataRepo Is Nothing Then Return False
             Return ExpectedFromStatusId() = 0
         End Function
@@ -124,13 +149,17 @@ Namespace BTA_OSG
         ''' opened with: another seat approved, released, or routed it while it sat open.
         ''' </summary>
         Private Function DocumentStateMovedOnServer() As Boolean
-            If Program.Coordinator Is Nothing OrElse Not Program.IsDatabaseConnected Then Return False
+            If Not IsLiveSqlConnected() Then Return False
             If AppStartup.DocumentRepo Is Nothing Then Return False
             Dim expected = ExpectedFromStatusId()
             If expected = 0 Then Return False
-            Dim liveDoc = AppStartup.DocumentRepo.GetById(DocID)
-            If liveDoc Is Nothing Then Return False
-            Return liveDoc.StatusID <> expected
+            Try
+                Dim liveDoc = AppStartup.DocumentRepo.GetById(DocID)
+                If liveDoc Is Nothing Then Return False
+                Return liveDoc.StatusID <> expected
+            Catch
+                Return False
+            End Try
         End Function
 
         Private Sub WarnStateMoved(actionName As String)
@@ -198,6 +227,7 @@ Namespace BTA_OSG
             Dim assignedTo = dgvDirectives.CurrentRow.Cells("AssignedTo").Value.ToString()
             EmbeddedDB.LogAudit(MainFrm.CurrentUser("FullName").ToString(),
                                 String.Format("Acknowledged directive '{0}' (assigned to {1}) on document [{2}].", directiveText, assignedTo, DocRow("DocCode")),
+                                userId:=MainFrm.CurrentStaffUserId(),
                                 actionType:="DIRECTIVE_ACK")
             MainFrm.ReportStatus("Directive acknowledged. The confirmation is recorded in the audit trail.")
         End Sub
@@ -223,16 +253,14 @@ Namespace BTA_OSG
 
             Using dlg As New FormRevisionDialog(DocID, DocRow("DocCode").ToString(), DocRow("Title").ToString(), DocRow("AssignedSection").ToString())
                 If dlg.ShowDialog(Me) = DialogResult.OK Then
-                    If StatusUnverifiableForConnectedWrite() Then
-                        WarnStateMoved("requesting a revision")
-                        Return
-                    End If
+                    If GuardTransitionState("requesting a revision") Then Return
+                    Dim expectedFrom = ExpectedFromStatusId()
                     Dim staff = CurrentStaffIdentity()
                     Try
                         If Program.Coordinator IsNot Nothing Then
-                            Program.Coordinator.RequestRevision(DocID, dlg.PunchlistNotes, dlg.TargetSection, staff.Name, staff.UserId)
+                            Program.Coordinator.RequestRevision(DocID, dlg.PunchlistNotes, dlg.TargetSection, staff.Name, staff.UserId, expectedFromStatusId:=expectedFrom)
                         Else
-                            EmbeddedDB.RequestRevision(DocID, dlg.PunchlistNotes, dlg.TargetSection, staff.Name)
+                            EmbeddedDB.RequestRevision(DocID, dlg.PunchlistNotes, dlg.TargetSection, staff.Name, staff.UserId)
                         End If
                     Catch ex As Exception
                         MessageBox.Show(ex.Message, "Revision Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -322,7 +350,7 @@ Namespace BTA_OSG
                             If Program.Coordinator IsNot Nothing Then
                                 Program.Coordinator.ResubmitDocument(DocID, staff.Name, notes, staff.UserId, ExpectedFromStatusId())
                             Else
-                                EmbeddedDB.ResubmitDocument(DocID, staff.Name, notes)
+                                EmbeddedDB.ResubmitDocument(DocID, staff.Name, notes, staff.UserId)
                             End If
                         Catch ex As Exception
                             MessageBox.Show(ex.Message, "Resubmit Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -359,7 +387,7 @@ Namespace BTA_OSG
                     If Program.Coordinator IsNot Nothing Then
                         Program.Coordinator.ApproveDocument(DocID, staff.Name, notes, staff.UserId, ExpectedFromStatusId())
                     Else
-                        EmbeddedDB.ApproveDocument(DocID, staff.Name, notes)
+                        EmbeddedDB.ApproveDocument(DocID, staff.Name, notes, staff.UserId)
                     End If
                 Catch ex As Exception
                     MessageBox.Show(ex.Message, "Approval Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -372,7 +400,7 @@ Namespace BTA_OSG
             End If
         End Sub
 
-        Private Sub OnRelease(sender As Object, e As EventArgs)
+        Private Async Sub OnRelease(sender As Object, e As EventArgs)
             If MainFrm.CurrentUser Is Nothing Then
                 MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
@@ -387,7 +415,7 @@ Namespace BTA_OSG
                     If Program.Coordinator IsNot Nothing Then
                         Program.Coordinator.ReleaseDocument(DocID, staff.Name, "Released to destination office.", staff.UserId, ExpectedFromStatusId())
                     Else
-                        EmbeddedDB.ReleaseDocument(DocID, staff.Name, "Released to destination office.")
+                        EmbeddedDB.ReleaseDocument(DocID, staff.Name, "Released to destination office.", staff.UserId)
                     End If
                 Catch ex As Exception
                     MessageBox.Show(ex.Message, "Release Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -397,7 +425,77 @@ Namespace BTA_OSG
                 MainFrm.ReportStatus("Document released and logged in the archive.")
                 RefreshGrids()
                 MainFrm.RefreshActiveTabGrid()
+
+                ' Automatically open soft-copy attachment right after release so staff can link/upload the final scan in one step.
+                If HasSoftCopyPermission() AndAlso Not Me.IsDisposed AndAlso EnsureDocRowLive() Then
+                    Await PromptAndSaveSoftCopyAsync()
+                End If
             End If
+        End Sub
+
+        Private Sub OnArchive(sender As Object, e As EventArgs)
+            If MainFrm.CurrentUser Is Nothing Then
+                MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            If Not EnsureDocRowLive() Then Return
+
+            Dim confirm = MessageBox.Show("Mark document " & DocRow("DocCode").ToString() & " as Filed / Completed in Central Archival?", "Confirm Central Archival", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+            If confirm <> DialogResult.Yes Then Return
+
+            Dim staff = CurrentStaffIdentity()
+            If GuardTransitionState("archiving") Then Return
+            Try
+                If Program.Coordinator IsNot Nothing Then
+                    Program.Coordinator.ArchiveDocument(DocID, staff.Name, "Filed in Central Archival.", staff.UserId)
+                Else
+                    EmbeddedDB.ArchiveDocument(DocID, staff.Name, "Filed in Central Archival.", staff.UserId)
+                End If
+            Catch ex As Exception
+                MessageBox.Show(ex.Message, "Archival Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                RefreshGrids()
+                Return
+            End Try
+            MainFrm.ReportStatus("Document filed in Central Archival (100% completed).")
+            RefreshGrids()
+            MainFrm.RefreshActiveTabGrid()
+        End Sub
+
+        Private Sub OnReopenReview(sender As Object, e As EventArgs)
+            If MainFrm.CurrentUser Is Nothing Then
+                MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            If Not EnsureDocRowLive() Then Return
+
+            Using dlg As New FormInputPrompt("Reopen Document for Review",
+                                             "Enter reason for returning this document to Secretary-General review:",
+                                             "",
+                                             isMultiline:=True)
+                If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+                Dim notes = dlg.PromptValue.Trim()
+                If String.IsNullOrWhiteSpace(notes) Then
+                    MessageBox.Show("Please specify a reason before reopening the document for review.", "Reason Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+                End If
+
+                Dim staff = CurrentStaffIdentity()
+                If GuardTransitionState("reopening for review") Then Return
+                Try
+                    If Program.Coordinator IsNot Nothing Then
+                        Program.Coordinator.ReopenForReview(DocID, notes, staff.Name, staff.UserId)
+                    Else
+                        EmbeddedDB.ReopenForReview(DocID, notes, staff.Name, staff.UserId)
+                    End If
+                Catch ex As Exception
+                    MessageBox.Show(ex.Message, "Reopen Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    RefreshGrids()
+                    Return
+                End Try
+                MainFrm.ReportStatus("Document reopened for Secretary-General review.")
+                RefreshGrids()
+                MainFrm.RefreshActiveTabGrid()
+            End Using
         End Sub
 
         Private Sub OnRouteDocument(sender As Object, e As EventArgs)
@@ -460,6 +558,95 @@ Namespace BTA_OSG
             End Using
         End Sub
 
+        Private Sub RefreshPreviewHeaderState()
+            Dim canSoftCopyUser As Boolean = False
+            If MainFrm.CurrentUser IsNot Nothing AndAlso MainFrm.CurrentUser.Table.Columns.Contains("CanSoftCopy") AndAlso Not IsDBNull(MainFrm.CurrentUser("CanSoftCopy")) Then
+                canSoftCopyUser = Convert.ToBoolean(MainFrm.CurrentUser("CanSoftCopy"))
+            End If
+            Dim rawSoftCopyUrl As String = If(DocRow Is Nothing OrElse IsDBNull(DocRow("GDriveURL")), "", DocRow("GDriveURL").ToString().Trim())
+            Dim errCheck As String = ""
+            Dim hasValidSoftCopyUrl As Boolean = Not String.IsNullOrEmpty(rawSoftCopyUrl) AndAlso EmbeddedDB.ValidateGDriveURL(rawSoftCopyUrl, errCheck)
+
+            If btnPreviewOpenExt IsNot Nothing Then
+                btnPreviewOpenExt.Enabled = canSoftCopyUser AndAlso hasValidSoftCopyUrl
+            End If
+            If lblPreviewUrlInfo IsNot Nothing Then
+                lblPreviewUrlInfo.Text = "Source: " & WrapSoftCopyLink(rawSoftCopyUrl)
+            End If
+        End Sub
+
+        Private Function HasSoftCopyPermission() As Boolean
+            If MainFrm.CurrentUser Is Nothing Then Return False
+            If MainFrm.CurrentUser.Table.Columns.Contains("CanSoftCopy") AndAlso Not IsDBNull(MainFrm.CurrentUser("CanSoftCopy")) Then
+                Return Convert.ToBoolean(MainFrm.CurrentUser("CanSoftCopy"))
+            End If
+            Return False
+        End Function
+
+        Private Async Sub OnAttachLink(sender As Object, e As EventArgs)
+            If MainFrm.CurrentUser Is Nothing Then
+                MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            If Not HasSoftCopyPermission() Then
+                MessageBox.Show("Access Denied: Current user does not have permission to attach or modify soft-copy links.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            If Not EnsureDocRowLive() Then Return
+
+            Dim currentStatusCode = DocRow("CurrentStatus").ToString().Trim().ToUpperInvariant()
+            If currentStatusCode <> "RELEASED" Then
+                MessageBox.Show("Soft-copy links can only be attached after the document status is Released.", "Attach Link Restricted", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+
+            Await PromptAndSaveSoftCopyAsync()
+        End Sub
+
+        Private Async Function PromptAndSaveSoftCopyAsync() As Task
+            Dim currentUrl = If(IsDBNull(DocRow("GDriveURL")), "", DocRow("GDriveURL").ToString().Trim())
+            Dim extCn = If(DocRow.Table.Columns.Contains("ExternalControlNumber") AndAlso Not IsDBNull(DocRow("ExternalControlNumber")), DocRow("ExternalControlNumber").ToString().Trim(), "")
+            Using dlg As New FormAttachSoftCopy(currentUrl, extCn)
+                If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+                Dim candidate = dlg.SelectedSoftCopyValue.Trim()
+                Dim shouldUploadPortal = dlg.UploadSelectedPdfToPortal
+                Dim errUrl As String = ""
+                If Not String.IsNullOrEmpty(candidate) AndAlso Not EmbeddedDB.ValidateGDriveURL(candidate, errUrl) Then
+                    MessageBox.Show(errUrl, "Invalid Soft-Copy Link", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+                End If
+
+                Dim staff = CurrentStaffIdentity()
+                If Program.Coordinator IsNot Nothing Then
+                    Program.Coordinator.UpdateSoftCopyLink(DocID, candidate, staff.Name, staff.UserId)
+                Else
+                    EmbeddedDB.UpdateSoftCopyLink(DocID, candidate, staff.Name, staff.UserId)
+                End If
+
+                previewNavigatedUrl = Nothing
+                If shouldUploadPortal AndAlso Not String.IsNullOrWhiteSpace(extCn) AndAlso File.Exists(candidate) AndAlso AppStartup.PortalBridgeClient IsNot Nothing Then
+                    If btnAttachLink IsNot Nothing Then btnAttachLink.Enabled = False
+                    Try
+                        Dim uploadedUrl = Await AppStartup.PortalBridgeClient.UploadReleasePdfAsync(extCn, candidate)
+                        If Not String.IsNullOrWhiteSpace(uploadedUrl) Then
+                            MainFrm.ReportStatus("Soft-copy link attached and PDF uploaded to Public Portal.")
+                        Else
+                            MainFrm.ReportStatus("Soft-copy link saved locally; portal PDF upload failed.")
+                        End If
+                    Finally
+                        If Not Me.IsDisposed AndAlso btnAttachLink IsNot Nothing Then UpdateActionButtons()
+                    End Try
+                Else
+                    MainFrm.ReportStatus(If(String.IsNullOrEmpty(candidate), "Soft-copy link cleared.", "Soft-copy link attached."))
+                End If
+
+                If Not Me.IsDisposed Then
+                    RefreshGrids()
+                    MainFrm.RefreshActiveTabGrid()
+                End If
+            End Using
+        End Function
+
         Private Sub OnLaunchPDF(sender As Object, e As EventArgs)
             ' Deny-by-default: no session, missing column, or NULL flag all refuse.
             If MainFrm.CurrentUser Is Nothing Then
@@ -489,7 +676,7 @@ Namespace BTA_OSG
             Try
                 Process.Start(New ProcessStartInfo With {.FileName = url, .UseShellExecute = True})
                 If MainFrm.CurrentUser IsNot Nothing Then
-                    EmbeddedDB.LogAudit(MainFrm.CurrentUser("FullName").ToString(), "Launched Document Soft Copy: " & url, actionType:="SOFT_COPY_LAUNCHED")
+                    EmbeddedDB.LogAudit(MainFrm.CurrentUser("FullName").ToString(), "Launched Document Soft Copy: " & url, userId:=MainFrm.CurrentStaffUserId(), actionType:="SOFT_COPY_LAUNCHED")
                 End If
             Catch ex As Exception
                 MessageBox.Show("Error opening document: " & ex.Message, "Launch Failed", MessageBoxButtons.OK, MessageBoxIcon.Error)

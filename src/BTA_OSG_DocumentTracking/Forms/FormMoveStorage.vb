@@ -53,9 +53,9 @@ Namespace BTA_OSG
             tblLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 60.0F))
             tblLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 50.0F))
 
-            txtFromLoc = New TextBox With {.Dock = DockStyle.Fill, .Text = currentLoc, .ReadOnly = True, .TabIndex = 1, .BackColor = CivicCalmTheme.ColorWell, .ForeColor = CivicCalmTheme.ColorInkMuted, .BorderStyle = BorderStyle.FixedSingle}
-            txtToLoc = New TextBox With {.Dock = DockStyle.Fill, .Text = "", .TabIndex = 2, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
-            txtReason = New TextBox With {.Dock = DockStyle.Fill, .Multiline = True, .Text = "", .TabIndex = 3, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
+            txtFromLoc = New TextBox With {.Dock = DockStyle.Fill, .Text = currentLoc, .ReadOnly = True, .TabStop = False, .TabIndex = 1, .BackColor = CivicCalmTheme.ColorWell, .ForeColor = CivicCalmTheme.ColorInkMuted, .BorderStyle = BorderStyle.FixedSingle}
+            txtToLoc = New TextBox With {.Dock = DockStyle.Fill, .Text = "", .PlaceholderText = "CAB-A|S-1|BOX-01", .TabIndex = 2, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
+            txtReason = New TextBox With {.Dock = DockStyle.Fill, .Multiline = True, .Text = "", .PlaceholderText = "Reason for storage transfer (optional)...", .TabIndex = 3, .BackColor = CivicCalmTheme.ColorSurface, .ForeColor = CivicCalmTheme.ColorInk, .BorderStyle = BorderStyle.FixedSingle}
 
             Dim flwButtons As New FlowLayoutPanel With {
                 .Dock = DockStyle.Fill,
@@ -84,9 +84,11 @@ Namespace BTA_OSG
 
             pnlCard.Controls.Add(tblLayout)
             Me.Controls.Add(pnlCard)
+            UiBuffering.EnableDeep(Me)
 
             Me.AcceptButton = btnSave
             Me.CancelButton = btnCancel
+            Me.ActiveControl = txtToLoc
         End Sub
 
         Private Sub OnSave(sender As Object, e As EventArgs)
@@ -106,8 +108,8 @@ Namespace BTA_OSG
                     If Program.Coordinator IsNot Nothing Then
                         Program.Coordinator.MoveStorage(DocID, txtFromLoc.Text.Trim(), toLoc, txtReason.Text.Trim(), StaffName, currentUserId)
                     Else
-                        EmbeddedDB.AddMovementLog(DocID, txtFromLoc.Text.Trim(), toLoc, StaffName, txtReason.Text.Trim())
-                        EmbeddedDB.LogAudit(StaffName, $"Transferred Doc #{DocID} storage location from {txtFromLoc.Text.Trim()} to {toLoc}", actionType:="STORAGE_MOVED")
+                        EmbeddedDB.AddMovementLog(DocID, txtFromLoc.Text.Trim(), toLoc, StaffName, txtReason.Text.Trim(), isOffline:=True, movedByUserId:=currentUserId)
+                        EmbeddedDB.LogAudit(StaffName, $"Transferred Doc #{DocID} storage location from {txtFromLoc.Text.Trim()} to {toLoc}", isOffline:=True, userId:=currentUserId, actionType:="STORAGE_MOVED")
                     End If
                 Catch ex As Exception
                     MessageBox.Show(ex.Message, "Transfer Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)

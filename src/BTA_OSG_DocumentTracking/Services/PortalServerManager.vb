@@ -238,9 +238,10 @@ Namespace BTA_OSG
         ''' </summary>
         Public Shared Async Function CheckServerRespondingAsync(url As String) As Task(Of Boolean)
             Try
-                Using client As New HttpClient() With {.Timeout = TimeSpan.FromSeconds(1)}
+                Dim probeUrl = PortalBridge.BuildEndpointUrl(url, "/")
+                Using client As New HttpClient() With {.Timeout = TimeSpan.FromSeconds(2)}
                     client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "BTA-OSG-PortalBridge/2.1")
-                    Using response = Await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(False)
+                    Using response = Await client.GetAsync(probeUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(False)
                         Return True
                     End Using
                 End Using
@@ -484,8 +485,10 @@ Namespace BTA_OSG
                             .UseShellExecute = False,
                             .WindowStyle = ProcessWindowStyle.Hidden
                         })
-                        Threading.Thread.Sleep(1500)
-                        If IsPortListening(3306) Then Return True
+                        For waitIdx As Integer = 1 To 8
+                            Threading.Thread.Sleep(500)
+                            If IsPortListening(3306) Then Return True
+                        Next
                     Catch
                     End Try
                 End If

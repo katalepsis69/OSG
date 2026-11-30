@@ -1366,6 +1366,30 @@ Namespace BTA_OSG.Tests
             End Using
         End Sub
 
+        <TestMethod>
+        Public Sub FormTunnelStatus_LayoutsCleanlyWithCopyButtonAndSafeDefaults()
+            Const url = "https://example-tunnel.trycloudflare.com"
+            Using dlgStarted As New FormTunnelStatus(url, FormTunnelStatus.TunnelContext.JustStarted)
+                dlgStarted.CreateControl()
+                Dim txt = FieldVal(Of TextBox)(dlgStarted, "txtUrl")
+                Dim pct = FieldVal(Of PictureBox)(dlgStarted, "pctQr")
+                Dim btnCopy = FieldVal(Of Button)(dlgStarted, "btnCopy")
+                Dim btnPrimary = FieldVal(Of Button)(dlgStarted, "btnPrimary")
+                Assert.AreEqual(url, txt.Text)
+                Assert.IsNotNull(pct.Image, "QR bitmap must render for valid tunnel URL.")
+                Assert.IsNotNull(btnCopy, "Copy Link button must exist.")
+                Assert.IsTrue(btnCopy.Text.Contains("Copy"), "Copy button must describe copy action.")
+                Assert.AreSame(btnPrimary, dlgStarted.AcceptButton, "JustStarted primary Open in Browser should be AcceptButton.")
+            End Using
+
+            Using dlgRunning As New FormTunnelStatus(url, FormTunnelStatus.TunnelContext.AlreadyRunning)
+                dlgRunning.CreateControl()
+                Dim btnSecondary = FieldVal(Of Button)(dlgRunning, "btnSecondary")
+                Assert.AreSame(btnSecondary, dlgRunning.AcceptButton, "AlreadyRunning Keep Running must remain AcceptButton so stray Enter does not stop the tunnel.")
+                Assert.AreSame(btnSecondary, dlgRunning.CancelButton)
+            End Using
+        End Sub
+
         Private NotInheritable Class CollectingTraceListener
             Inherits System.Diagnostics.TraceListener
 

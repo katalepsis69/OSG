@@ -12,6 +12,7 @@ Imports System.Windows.Forms
 Namespace BTA_OSG
     Public NotInheritable Class Program
         Public Shared IsDatabaseConnected As Boolean = False
+        Public Shared LastDatabaseError As String = ""
         Public Shared Coordinator As DesktopDataCoordinator
 
         Private Shared _operatorWarningSink As Action(Of String)
@@ -83,10 +84,14 @@ Namespace BTA_OSG
                     Using conn As New Microsoft.Data.SqlClient.SqlConnection(builder.ConnectionString)
                         conn.Open()
                         IsDatabaseConnected = (conn.State = System.Data.ConnectionState.Open)
+                        If IsDatabaseConnected Then LastDatabaseError = ""
                     End Using
+                Else
+                    LastDatabaseError = "Demo mode (server sync disabled in Station Setup)."
                 End If
             Catch ex As Exception
                 IsDatabaseConnected = False
+                LastDatabaseError = ex.Message
             End Try
             Coordinator = New DesktopDataCoordinator(IsDatabaseConnected)
         End Sub

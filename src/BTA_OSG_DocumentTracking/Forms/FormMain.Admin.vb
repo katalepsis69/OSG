@@ -185,6 +185,12 @@ Namespace BTA_OSG
                                                     ' another.
                                                     Program.ApplyStationSetup()
                                                     SyncFeatureNavVisibility()
+                                                    If AppSettings.Instance.PortalSettings.PortalEnabled Then
+                                                        _portalStartupTask = Task.Run(Async Function()
+                                                                                          Return Await PortalServerManager.EnsureRunningAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(False)
+                                                                                      End Function)
+                                                        OnPortalPollTick()
+                                                    End If
                                                     Await RunSqlSyncAsync()
                                                     RefreshActiveTabGrid()
                                                     lblStatusMessage.Text = If(Program.IsDatabaseConnected,

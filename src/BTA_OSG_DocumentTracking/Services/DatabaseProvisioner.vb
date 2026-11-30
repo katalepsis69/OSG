@@ -177,14 +177,20 @@ Namespace BTA_OSG
         ''' under the instance's real registry key whatever its name is. Takes effect
         ''' when NetworkPrep restarts the SQL service.
         ''' </summary>
+        Friend Shared Function BuildEnsureTcpEnabledSql() As String
+            ' SQL Server reads TCP state from SuperSocketNetLib\Tcp and static ports from
+            ' SuperSocketNetLib\Tcp\IPAll (xp_instance_regwrite maps MSSQLServer\MSSQLServer
+            ' to the active instance key).
+            Return "EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer\SuperSocketNetLib\Tcp', N'Enabled', REG_DWORD, 1; " &
+                   "EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer\SuperSocketNetLib\Tcp\IPAll', N'TcpPort', REG_SZ, N'1433'; " &
+                   "EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer\SuperSocketNetLib\Tcp\IPAll', N'TcpDynamicPorts', REG_SZ, N''"
+        End Function
+
         Public Shared Sub EnsureTcpEnabled(adminConnectionString As String)
             Dim master As New SqlConnectionStringBuilder(adminConnectionString) With {.InitialCatalog = "master"}
             Using conn As New SqlConnection(master.ConnectionString)
                 conn.Open()
-                Using cmd As New SqlCommand(
-                    "EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer\SuperSocket.NetLib\Tcp', N'Enabled', REG_DWORD, 1; " &
-                    "EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer\SuperSocket.NetLib\Tcp', N'TcpPort', REG_SZ, N'1433'; " &
-                    "EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer\SuperSocket.NetLib\Tcp', N'TcpDynamicPorts', REG_SZ, N''", conn)
+                Using cmd As New SqlCommand(BuildEnsureTcpEnabledSql(), conn)
                     cmd.ExecuteNonQuery()
                 End Using
             End Using

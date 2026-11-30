@@ -224,7 +224,7 @@ Namespace BTA_OSG
             End Try
         End Function
 
-        Private Shared Function IsLoopbackBaseUrl(baseUrl As String) As Boolean
+        Friend Shared Function IsLoopbackBaseUrl(baseUrl As String) As Boolean
             Try
                 Dim host = New Uri(baseUrl).Host.ToLowerInvariant()
                 Return host = "localhost" OrElse host = "127.0.0.1" OrElse host = "::1"

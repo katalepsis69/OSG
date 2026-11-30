@@ -3,6 +3,10 @@ Option Strict On
 
 Imports System
 Imports System.Collections.Generic
+Imports System.Net
+Imports System.Net.Http
+Imports System.Text
+Imports System.Threading
 Imports System.Threading.Tasks
 Imports Microsoft.VisualStudio.TestTools.UnitTesting
 Imports BTA_OSG
@@ -130,6 +134,8 @@ Namespace BTA_OSG.Tests
             Dim queue = Await bridge.FetchExternalQueueAsync()
             Assert.IsNotNull(queue)
             Assert.AreEqual(0, queue.Count)
+            Assert.IsFalse(bridge.LastQueueFetchSucceeded, "Unreachable portal fetch must record failure so UI does not report Connected (0 pending).")
+            Assert.IsFalse(String.IsNullOrWhiteSpace(bridge.LastQueueError), "Unreachable portal fetch must retain failure reason.")
 
             Dim ack = Await bridge.AcknowledgeImportAsync("COMM-2026-0001-K9X2")
             Assert.IsFalse(ack)
@@ -137,6 +143,59 @@ Namespace BTA_OSG.Tests
             Dim push = Await bridge.PushPublicStatusAsync("COMM-2026-0001-K9X2", "Approved")
             Assert.IsFalse(push)
         End Function
+
+        Private Class StubResponseHandler
+            Inherits HttpMessageHandler
+
+            Private ReadOnly _status As HttpStatusCode
+            Private ReadOnly _body As String
+
+            Public Sub New(status As HttpStatusCode, body As String)
+                _status = status
+                _body = body
+            End Sub
+
+            Protected Overrides Function SendAsync(request As HttpRequestMessage, cancellationToken As CancellationToken) As Task(Of HttpResponseMessage)
+                Dim resp As New HttpResponseMessage(_status) With {
+                    .Content = New StringContent(_body, Encoding.UTF8, "application/json")
+                }
+                Return Task.FromResult(resp)
+            End Function
+        End Class
+
+        <TestMethod>
+        Public Async Function PortalBridge_FetchExternalQueue_TracksHttpErrorsAndSuccess() As Task
+            Dim settings As New PortalSettings With {
+                .PortalEnabled = True,
+                .BaseUrl = "http://localhost:8085",
+                .BridgeKey = "test-key"
+            }
+
+            Using unauthorizedClient As New HttpClient(New StubResponseHandler(HttpStatusCode.Unauthorized, "{""success"":false,""error"":""Unauthorized""}"))
+                Dim badBridge As New PortalBridge(settings, unauthorizedClient)
+                Dim badItems = Await badBridge.FetchExternalQueueAsync()
+                Assert.AreEqual(0, badItems.Count)
+                Assert.IsFalse(badBridge.LastQueueFetchSucceeded, "HTTP 401 must mark LastQueueFetchSucceeded = False.")
+                StringAssert.Contains(badBridge.LastQueueError, "401")
+            End Using
+
+            Using okClient As New HttpClient(New StubResponseHandler(HttpStatusCode.OK, "{""success"":true,""items"":[]}"))
+                Dim okBridge As New PortalBridge(settings, okClient)
+                Dim okItems = Await okBridge.FetchExternalQueueAsync()
+                Assert.AreEqual(0, okItems.Count)
+                Assert.IsTrue(okBridge.LastQueueFetchSucceeded, "HTTP 200 with success=true must mark LastQueueFetchSucceeded = True.")
+                Assert.AreEqual("", okBridge.LastQueueError)
+            End Using
+        End Function
+
+        <TestMethod>
+        Public Sub PortalBridge_BuildEndpointUrl_NormalizesLocalhostToIpv4Loopback()
+            Assert.AreEqual("http://127.0.0.1:8085/api/external_queue.php",
+                            PortalBridge.BuildEndpointUrl("http://localhost:8085", "/api/external_queue.php"),
+                            "Built-in PHP listens on 127.0.0.1; localhost must map to 127.0.0.1 so IPv6 ::1 does not intercept.")
+            Assert.AreEqual("https://portal.example.com/api/external_queue.php",
+                            PortalBridge.BuildEndpointUrl("https://portal.example.com/", "/api/external_queue.php"))
+        End Sub
 
         <TestMethod>
         Public Sub DocumentService_MapToPublicStatus_CorrectlyProjectsInternalStatuses()

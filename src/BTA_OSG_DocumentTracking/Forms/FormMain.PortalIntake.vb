@@ -166,6 +166,18 @@ Namespace BTA_OSG
             End If
         End Sub
 
+        Private Sub ApplyPortalFetchFailure(errorDetail As String)
+            If lblPortalStatus IsNot Nothing Then
+                lblPortalStatus.Text = If(String.IsNullOrWhiteSpace(errorDetail),
+                    "Portal Bridge: Offline / Unreachable",
+                    "Portal Bridge: Offline / Unreachable (" & errorDetail & ")")
+            End If
+            If activeNavIndex = 7 AndAlso dgvPortalQueue IsNot Nothing Then
+                DataGridStyler.SetErrorState(dgvPortalQueue, lblPortalWatermark, "Unable to retrieve the external portal queue.")
+                activeViewRetry = AddressOf RefreshPortalQueue
+            End If
+        End Sub
+
         Public Sub RefreshPortalQueue()
             If AppStartup.PortalBridgeClient Is Nothing OrElse Not AppSettings.Instance.PortalSettings.PortalEnabled Then
                 lblPortalStatus.Text = "Portal Bridge: Disabled"
@@ -179,7 +191,21 @@ Namespace BTA_OSG
             Task.Run(Async Function()
                          Try
                              Dim items = Await AppStartup.PortalBridgeClient.FetchExternalQueueAsync().ConfigureAwait(False)
+                             Dim bridge = TryCast(AppStartup.PortalBridgeClient, PortalBridge)
+                             If bridge IsNot Nothing AndAlso Not bridge.LastQueueFetchSucceeded AndAlso
+                                PortalServerManager.IsLoopbackBaseUrl(AppSettings.Instance.PortalSettings.BaseUrl) Then
+                                 Await PortalServerManager.EnsureRunningAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(False)
+                                 items = Await AppStartup.PortalBridgeClient.FetchExternalQueueAsync().ConfigureAwait(False)
+                             End If
                              If Me.IsDisposed Then Return
+
+                             If bridge IsNot Nothing AndAlso Not bridge.LastQueueFetchSucceeded Then
+                                 Me.Invoke(Sub()
+                                               ApplyPortalFetchFailure(bridge.LastQueueError)
+                                               lblStatusMessage.Text = "External portal bridge query failed: " & bridge.LastQueueError
+                                           End Sub)
+                                 Return
+                             End If
 
                              Me.Invoke(Sub()
                                            activeViewRetry = Nothing
@@ -189,9 +215,7 @@ Namespace BTA_OSG
                          Catch ex As Exception
                              If Me.IsDisposed Then Return
                              Me.Invoke(Sub()
-                                           lblPortalStatus.Text = "Portal Bridge: Offline / Unreachable"
-                                           DataGridStyler.SetErrorState(dgvPortalQueue, lblPortalWatermark, "Unable to retrieve the external portal queue.")
-                                           activeViewRetry = AddressOf RefreshPortalQueue
+                                           ApplyPortalFetchFailure(ex.Message)
                                            lblStatusMessage.Text = "External portal bridge query failed."
                                        End Sub)
                          End Try

@@ -27,7 +27,7 @@ Namespace BTA_OSG
         ''' are deleted by name before they are added: a stale rule with old settings
         ''' must not survive a rerun.
         ''' </summary>
-        Private Shared ReadOnly PrepScript As String =
+        Friend Shared ReadOnly PrepScript As String =
             "$ErrorActionPreference = 'Stop'" & vbCrLf &
             "$failed = $false" & vbCrLf &
             "try {" & vbCrLf &
@@ -35,7 +35,8 @@ Namespace BTA_OSG
             "  if ($instances.Count -eq 0) { Write-Output 'No SQL Server service found on this machine.' }" & vbCrLf &
             "  foreach ($svc in $instances) {" & vbCrLf &
             "    try {" & vbCrLf &
-            "      Write-Output ('Restarting SQL Server service ' + $svc.Name + '...')" & vbCrLf &
+            "      Write-Output ('Configuring and restarting SQL Server service ' + $svc.Name + '...')" & vbCrLf &
+            "      Set-Service -Name $svc.Name -StartupType Automatic" & vbCrLf &
             "      Restart-Service -Name $svc.Name -Force" & vbCrLf &
             "    } catch {" & vbCrLf &
             "      $failed = $true" & vbCrLf &

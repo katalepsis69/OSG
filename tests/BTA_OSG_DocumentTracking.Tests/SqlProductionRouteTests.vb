@@ -627,7 +627,7 @@ Public Class SqlProductionRouteTests
         Using conn As New Microsoft.Data.SqlClient.SqlConnection(MasterConnectionString)
             conn.Open()
             Using cmd As New Microsoft.Data.SqlClient.SqlCommand(
-                "EXEC xp_instance_regread N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer\SuperSocket.NetLib\Tcp', N'TcpPort'", conn)
+                "EXEC xp_instance_regread N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer\SuperSocketNetLib\Tcp\IPAll', N'TcpPort'", conn)
                 Using reader = cmd.ExecuteReader()
                     Assert.IsTrue(reader.Read(), "the TcpPort registry value must exist after EnsureTcpEnabled")
                     Assert.AreEqual("1433", reader("Data").ToString().Trim(),

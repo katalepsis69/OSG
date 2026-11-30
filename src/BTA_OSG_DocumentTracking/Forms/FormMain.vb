@@ -44,6 +44,7 @@ Namespace BTA_OSG
         ' Same guard for the portal bridge: its default timeout matches the poll floor, so an
         ' unreachable bridge would otherwise stack a fresh fetch every cycle.
         Private _portalPollInFlight As Integer
+        Private _portalStartupTask As Task(Of Boolean)
 
         ' Bind-once state: grids keep their DataView across sync ticks and the in-place
         ' mirror merge updates them through row events instead of full rebinds. The view is
@@ -276,9 +277,9 @@ Namespace BTA_OSG
             SwitchNavView(0)
 
             If AppSettings.Instance.PortalSettings.PortalEnabled Then
-                Task.Run(Async Function()
-                             Await PortalServerManager.EnsureRunningAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(False)
-                         End Function)
+                _portalStartupTask = Task.Run(Async Function()
+                                                  Return Await PortalServerManager.EnsureRunningAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(False)
+                                              End Function)
             End If
         End Sub
 
@@ -286,10 +287,23 @@ Namespace BTA_OSG
             If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return
             If AppStartup.PortalBridgeClient Is Nothing OrElse Not AppSettings.Instance.PortalSettings.PortalEnabled Then Return
             If System.Threading.Interlocked.CompareExchange(_portalPollInFlight, 1, 0) <> 0 Then Return
+            Dim startupTask = _portalStartupTask
             Task.Run(Async Function()
                          Try
+                             If startupTask IsNot Nothing AndAlso Not startupTask.IsCompleted Then
+                                 Await startupTask.ConfigureAwait(False)
+                             End If
                              Dim items = Await AppStartup.PortalBridgeClient.FetchExternalQueueAsync().ConfigureAwait(False)
                              If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return
+                             Dim bridge = TryCast(AppStartup.PortalBridgeClient, PortalBridge)
+                             If bridge IsNot Nothing AndAlso Not bridge.LastQueueFetchSucceeded Then
+                                 Me.BeginInvoke(Sub()
+                                                    If Not Me.IsDisposed AndAlso Me.IsHandleCreated Then
+                                                        ApplyPortalFetchFailure(bridge.LastQueueError)
+                                                    End If
+                                                End Sub)
+                                 Return
+                             End If
                              Me.BeginInvoke(Sub()
                                                 If Not Me.IsDisposed AndAlso Me.IsHandleCreated Then
                                                     UpdatePortalIntakeBadgeAndQueue(items)
@@ -301,8 +315,8 @@ Namespace BTA_OSG
                              ' surface the failure the same way RefreshPortalQueue does.
                              If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return
                              Me.BeginInvoke(Sub()
-                                                If Not Me.IsDisposed AndAlso Me.IsHandleCreated AndAlso lblPortalStatus IsNot Nothing Then
-                                                    lblPortalStatus.Text = "Portal Bridge: Offline / Unreachable"
+                                                If Not Me.IsDisposed AndAlso Me.IsHandleCreated Then
+                                                    ApplyPortalFetchFailure(ex.Message)
                                                     ShowOperatorWarning("Portal polling failed: " & ex.Message)
                                                 End If
                                             End Sub)

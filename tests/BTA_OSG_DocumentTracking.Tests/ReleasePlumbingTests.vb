@@ -109,6 +109,32 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
+        Public Sub SelectReleaseAssetUrl_SkipsFolderWrappedDownloadZip()
+            Dim json = "{""assets"":[{""name"":""BTA_OSG_DocumentTracking-v3.3-Download.zip"",""browser_download_url"":""https://example.com/wrapped.zip""},{""name"":""BTA_OSG_DocumentTracking-v3.3.zip"",""browser_download_url"":""https://example.com/flat.zip""}]}"
+            Using doc = System.Text.Json.JsonDocument.Parse(json)
+                Assert.AreEqual("https://example.com/flat.zip", AppUpdateService.SelectReleaseAssetUrl(doc.RootElement.GetProperty("assets")), "Updater must take the flat bundle even when the wrapped archive is listed first")
+            End Using
+        End Sub
+
+        <TestMethod>
+        Public Sub FindPackageRoot_HandlesFlatAndFolderWrappedExtraction()
+            Dim root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "BTA_OSG_PkgRoot_" & Guid.NewGuid().ToString("N"))
+            Dim flat = System.IO.Path.Combine(root, "flat")
+            Dim wrapped = System.IO.Path.Combine(root, "wrapped")
+            Dim inner = System.IO.Path.Combine(wrapped, "BTA_OSG_DocumentTracking-v3.3")
+            System.IO.Directory.CreateDirectory(flat)
+            System.IO.Directory.CreateDirectory(inner)
+            Try
+                System.IO.File.WriteAllText(System.IO.Path.Combine(flat, "BTA_OSG_DocumentTracking.exe"), "x")
+                System.IO.File.WriteAllText(System.IO.Path.Combine(inner, "BTA_OSG_DocumentTracking.exe"), "x")
+                Assert.AreEqual(flat, AppUpdateService.FindPackageRoot(flat))
+                Assert.AreEqual(inner, AppUpdateService.FindPackageRoot(wrapped))
+            Finally
+                System.IO.Directory.Delete(root, True)
+            End Try
+        End Sub
+
+        <TestMethod>
         Public Sub IsZipPackageUrl_RecognizesZipAssetsWithOrWithoutQuery()
             Assert.IsTrue(AppUpdateService.IsZipPackageUrl("https://github.com/katalepsis69/OSG/releases/download/v3.3/BTA_OSG_DocumentTracking-v3.3.zip?raw=1"))
             Assert.IsFalse(AppUpdateService.IsZipPackageUrl("https://github.com/katalepsis69/OSG/releases/download/v3.2/BTA_OSG_DocumentTracking.exe"))

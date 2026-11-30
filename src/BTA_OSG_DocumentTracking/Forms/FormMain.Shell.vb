@@ -20,7 +20,8 @@ Namespace BTA_OSG
                 .BackColor = CivicCalmTheme.ColorWell,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .Font = CivicCalmTheme.FontMicrocopy,
-                .SizingGrip = False
+                .SizingGrip = False,
+                .ShowItemToolTips = True
             }
 
             Dim dbBadge = If(Program.IsDatabaseConnected, "[ DB: SQL Server Connected ]", "[ DB: Offline Embedded Cache ]")
@@ -52,6 +53,7 @@ Namespace BTA_OSG
             ' warnings that use the message slot.
             lblDbState = New ToolStripStatusLabel With {
                 .Text = dbBadge,
+                .ToolTipText = CurrentDbToolTip(),
                 .BorderSides = ToolStripStatusLabelBorderSides.Left,
                 .BorderStyle = Border3DStyle.Etched,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
@@ -84,7 +86,9 @@ Namespace BTA_OSG
                                           End If
                                           If lblDbState IsNot Nothing Then
                                               Dim dbText = If(Program.IsDatabaseConnected, "[ DB: SQL Server Connected ]", "[ DB: Offline Embedded Cache ]")
+                                              Dim dbTip = CurrentDbToolTip()
                                               If lblDbState.Text <> dbText Then lblDbState.Text = dbText
+                                              If lblDbState.ToolTipText <> dbTip Then lblDbState.ToolTipText = dbTip
                                           End If
                                           ExpireTransientStatus()
                                           EnforceSessionTimeout()
@@ -107,6 +111,12 @@ Namespace BTA_OSG
                 AddHandler tmrPortalPoll.Tick, Sub() OnPortalPollTick()
             End If
         End Sub
+
+        Private Shared Function CurrentDbToolTip() As String
+            If Program.IsDatabaseConnected Then Return "Connected to shared SQL Server."
+            If String.IsNullOrWhiteSpace(Program.LastDatabaseError) Then Return "Offline Embedded Cache."
+            Return "Offline: " & Program.LastDatabaseError
+        End Function
 
         Private Sub SetupSidebar()
             pnlSidebar = New Panel With {

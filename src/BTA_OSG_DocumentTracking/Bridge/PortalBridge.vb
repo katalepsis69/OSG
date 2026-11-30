@@ -25,6 +25,9 @@ Namespace BTA_OSG
         Private ReadOnly _settings As PortalSettings
         Private ReadOnly _auditService As AuditService
 
+        Public Property LastQueueFetchSucceeded As Boolean = True
+        Public Property LastQueueError As String = ""
+
         Public Sub New(Optional settings As PortalSettings = Nothing, Optional httpClient As HttpClient = Nothing, Optional auditService As AuditService = Nothing)
             _settings = If(settings, AppSettings.Instance.PortalSettings)
             If _settings Is Nothing Then
@@ -45,16 +48,20 @@ Namespace BTA_OSG
             Dim list As New List(Of PortalSubmission)()
 
             If Not _settings.PortalEnabled OrElse String.IsNullOrWhiteSpace(_settings.BaseUrl) Then
+                LastQueueFetchSucceeded = False
+                LastQueueError = "Portal bridge disabled or BaseUrl missing."
                 Return list
             End If
 
             Try
-                Dim requestUrl = $"{_settings.BaseUrl.TrimEnd("/"c)}/api/external_queue.php"
+                Dim requestUrl = BuildEndpointUrl(_settings.BaseUrl, "/api/external_queue.php")
                 Using request = New HttpRequestMessage(HttpMethod.Get, requestUrl)
                     AttachHeaders(request)
 
                     Using response = Await _httpClient.SendAsync(request).ConfigureAwait(False)
                         If Not response.IsSuccessStatusCode Then
+                            LastQueueFetchSucceeded = False
+                            LastQueueError = $"HTTP {CInt(response.StatusCode)}"
                             LogWarning($"Portal queue query failed with HTTP {CInt(response.StatusCode)}.")
                             Return list
                         End If
@@ -95,11 +102,19 @@ Namespace BTA_OSG
                                         list.Add(subItem)
                                     Next
                                 End If
+                                LastQueueFetchSucceeded = True
+                                LastQueueError = ""
+                            Else
+                                LastQueueFetchSucceeded = False
+                                Dim errProp As JsonElement = Nothing
+                                LastQueueError = If(root.TryGetProperty("error", errProp), If(errProp.GetString(), "Portal returned error."), "Portal returned success=false.")
                             End If
                         End Using
                     End Using
                 End Using
             Catch ex As Exception
+                LastQueueFetchSucceeded = False
+                LastQueueError = ex.Message
                 LogWarning($"Exception fetching external queue from portal: {ex.Message}")
             End Try
 
@@ -130,7 +145,7 @@ Namespace BTA_OSG
             End If
 
             Try
-                Dim requestUrl = $"{_settings.BaseUrl.TrimEnd("/"c)}/api/import_ack.php"
+                Dim requestUrl = BuildEndpointUrl(_settings.BaseUrl, "/api/import_ack.php")
                 Dim payload = JsonSerializer.Serialize(New Dictionary(Of String, String) From {
                     {"control_number", controlNumber}
                 })
@@ -151,7 +166,7 @@ Namespace BTA_OSG
             End If
 
             Try
-                Dim requestUrl = $"{_settings.BaseUrl.TrimEnd("/"c)}/api/import_ack.php"
+                Dim requestUrl = BuildEndpointUrl(_settings.BaseUrl, "/api/import_ack.php")
                 Dim payload = JsonSerializer.Serialize(New Dictionary(Of String, Object) From {
                     {"control_numbers", controlNumbers.ToList()}
                 })
@@ -172,7 +187,7 @@ Namespace BTA_OSG
             End If
 
             Try
-                Dim requestUrl = $"{_settings.BaseUrl.TrimEnd("/"c)}/api/status.php"
+                Dim requestUrl = BuildEndpointUrl(_settings.BaseUrl, "/api/status.php")
                 Dim body As New Dictionary(Of String, String) From {
                     {"control_number", controlNumber},
                     {"public_status", publicStatus}
@@ -197,7 +212,7 @@ Namespace BTA_OSG
             End If
 
             Try
-                Dim requestUrl = $"{_settings.BaseUrl.TrimEnd("/"c)}/api/upload.php"
+                Dim requestUrl = BuildEndpointUrl(_settings.BaseUrl, "/api/upload.php")
                 Using content = New MultipartFormDataContent()
                     content.Add(New StringContent(controlNumber.Trim(), Encoding.UTF8), "control_number")
                     Dim bytes = System.IO.File.ReadAllBytes(filePath)
@@ -258,6 +273,25 @@ Namespace BTA_OSG
                     End Using
                 End Using
             End Using
+        End Function
+
+        ''' <summary>
+        ''' Maps localhost to 127.0.0.1 so .NET HttpClient hits the built-in PHP listener
+        ''' (which binds IPv4 127.0.0.1) directly instead of racing IPv6 ::1.
+        ''' </summary>
+        Friend Shared Function BuildEndpointUrl(baseUrl As String, endpointPath As String) As String
+            Dim trimmed = If(baseUrl, "").Trim().TrimEnd("/"c)
+            Dim normalizedPath = If(endpointPath, "")
+            If normalizedPath.Length > 0 AndAlso Not normalizedPath.StartsWith("/"c) Then
+                normalizedPath = "/" & normalizedPath
+            End If
+            Dim parsed As Uri = Nothing
+            If Uri.TryCreate(trimmed, UriKind.Absolute, parsed) AndAlso
+               (parsed.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) OrElse parsed.Host = "::1") Then
+                Dim ub As New UriBuilder(parsed) With {.Host = "127.0.0.1"}
+                Return ub.Uri.ToString().TrimEnd("/"c) & normalizedPath
+            End If
+            Return trimmed & normalizedPath
         End Function
 
         Private Sub AttachHeaders(request As HttpRequestMessage)

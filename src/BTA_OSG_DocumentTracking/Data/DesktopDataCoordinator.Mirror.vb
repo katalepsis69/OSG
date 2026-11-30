@@ -23,7 +23,10 @@ Namespace BTA_OSG
         ''' mirror that stopped working with no evidence anywhere.
         ''' </summary>
         Public Function BuildSqlSnapshot(ParamArray tables As String()) As Dictionary(Of String, DataTable)
-            If AppStartup.Settings Is Nothing OrElse Not AppStartup.Settings.DatabaseSettings.UseSqlServer Then Return Nothing
+            If AppStartup.Settings Is Nothing OrElse Not AppStartup.Settings.DatabaseSettings.UseSqlServer Then
+                Program.LastDatabaseError = "Demo mode (server sync disabled in Station Setup)."
+                Return Nothing
+            End If
 
             ' Every table is pulled in full on each tick. The merge ignores unchanged rows, so
             ' the UI cost of a quiet tick is one indexed lookup per row. That stays fine to
@@ -44,6 +47,7 @@ Namespace BTA_OSG
                 Using conn As New Microsoft.Data.SqlClient.SqlConnection(builder.ConnectionString)
                     conn.Open()
                     Program.IsDatabaseConnected = True
+                    Program.LastDatabaseError = ""
                     _sqlAvailable = True
                     Try
                         UpsertWorkstationHeartbeat(conn)
@@ -77,6 +81,7 @@ Namespace BTA_OSG
                 End Using
             Catch ex As Exception
                 Program.IsDatabaseConnected = False
+                Program.LastDatabaseError = ex.Message
                 _sqlAvailable = False
                 System.Diagnostics.Trace.WriteLine("SQL snapshot connection failed: " & ex.Message)
                 Return Nothing

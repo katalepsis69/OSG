@@ -277,6 +277,9 @@ Namespace BTA_OSG
             If String.IsNullOrWhiteSpace(name) OrElse String.IsNullOrWhiteSpace(url) Then Continue For
             If name.StartsWith("BTA_OSG", StringComparison.OrdinalIgnoreCase) Then
                 If name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
+                    ' The "-Download" archive wraps everything in one folder for manual installs;
+                    ' the updater wants the flat bundle with the exe at the zip root.
+                    If name.EndsWith("-Download.zip", StringComparison.OrdinalIgnoreCase) Then Continue For
                     Return url
                 ElseIf fallbackExeUrl.Length = 0 AndAlso name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) Then
                     fallbackExeUrl = url
@@ -284,6 +287,17 @@ Namespace BTA_OSG
             End If
         Next
         Return fallbackExeUrl
+    End Function
+
+    ''' <summary>The folder holding BTA_OSG_DocumentTracking.exe: the extraction root for flat
+    ''' bundles, or its single top-level subfolder for a folder-wrapped archive. Falls back to
+    ''' the root so the caller's missing-exe error still fires.</summary>
+    Friend Function FindPackageRoot(extractedDir As String) As String
+        If File.Exists(Path.Combine(extractedDir, "BTA_OSG_DocumentTracking.exe")) Then Return extractedDir
+        For Each childDir In Directory.GetDirectories(extractedDir)
+            If File.Exists(Path.Combine(childDir, "BTA_OSG_DocumentTracking.exe")) Then Return childDir
+        Next
+        Return extractedDir
     End Function
 
     Friend Function IsZipPackageUrl(downloadUrl As String) As Boolean
@@ -340,14 +354,16 @@ Namespace BTA_OSG
                     End If
                     ZipFile.ExtractToDirectory(tempZip, extractedDir, True)
 
-                    Dim extractedExe = Path.Combine(extractedDir, "BTA_OSG_DocumentTracking.exe")
+                    ' Flat bundles keep the exe at the root; a folder-wrapped archive keeps it one level down.
+                    Dim packageRoot = FindPackageRoot(extractedDir)
+                    Dim extractedExe = Path.Combine(packageRoot, "BTA_OSG_DocumentTracking.exe")
                     If Not File.Exists(extractedExe) Then
                         Throw New InvalidOperationException("Downloaded archive does not contain BTA_OSG_DocumentTracking.exe.")
                     End If
 
                     ' Release any running bundled PHP/MySQL/tunnel locks before replacing portal files.
                     PortalServerManager.StopServer()
-                    ArmApplyScript(tempDir, extractedExe, extractedDir)
+                    ArmApplyScript(tempDir, extractedExe, packageRoot)
                 Else
                     Dim tempExe = Path.Combine(tempDir, "BTA_OSG_DocumentTracking.exe")
                     Await StreamDownloadToAsync(downloadUrl, tempExe, progress, cancelToken)

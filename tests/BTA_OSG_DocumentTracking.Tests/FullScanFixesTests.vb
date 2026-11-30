@@ -114,5 +114,19 @@ Namespace BTA_OSG.Tests
                 Assert.AreEqual(staffId, CInt(r("MovedByUserID")), "Every offline storage movement must preserve staffUserId.")
             Next
         End Sub
+
+        <TestMethod>
+        Public Sub DatabaseProvisioner_BuildEnsureTcpEnabledSql_UsesValidSqlRegistryKeys()
+            Dim sql = DatabaseProvisioner.BuildEnsureTcpEnabledSql()
+            Assert.IsFalse(sql.Contains("SuperSocket.NetLib"), "Typo key SuperSocket.NetLib must not be used; real key is SuperSocketNetLib.")
+            Assert.IsTrue(sql.Contains("SuperSocketNetLib\Tcp'"), "Must enable TCP under SuperSocketNetLib\Tcp.")
+            Assert.IsTrue(sql.Contains("SuperSocketNetLib\Tcp\IPAll"), "Static TcpPort=1433 must be written to SuperSocketNetLib\Tcp\IPAll.")
+        End Sub
+
+        <TestMethod>
+        Public Sub NetworkPrep_PrepScript_SetsSqlServerServiceStartupAutomatic()
+            Assert.IsTrue(NetworkPrep.PrepScript.Contains("Set-Service -Name $svc.Name -StartupType Automatic"),
+                          "SQL Server service startup must be set to Automatic so reboots do not leave client workstations offline.")
+        End Sub
     End Class
 End Namespace

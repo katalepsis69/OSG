@@ -19,6 +19,7 @@ Namespace BTA_OSG
         Private Shared _cloudflaredProcess As Process = Nothing
         Private Shared _mysqlProcess As Process = Nothing
         Private Shared _activeTunnelUrl As String = Nothing
+        Private Shared _lastTunnelError As String = Nothing
         Private Shared ReadOnly _syncLock As New Object()
         Private Shared _isHooked As Boolean = False
 
@@ -363,6 +364,15 @@ Namespace BTA_OSG
         End Property
 
         ''' <summary>
+        ''' Gets the most recent tunnel startup or cloudflared error diagnostic.
+        ''' </summary>
+        Public Shared ReadOnly Property LastTunnelError As String
+            Get
+                Return _lastTunnelError
+            End Get
+        End Property
+
+        ''' <summary>
         ''' Gets whether the Cloudflare tunnel process is currently running.
         ''' </summary>
         Public Shared ReadOnly Property IsTunnelRunning As Boolean
@@ -430,11 +440,47 @@ Namespace BTA_OSG
             StopServer()
         End Sub
 
+        Public Shared Function BuildCloudflaredArguments(targetUri As String) As String
+            Return $"tunnel --metrics 127.0.0.1:20241 --url {targetUri}"
+        End Function
+
+        Public Shared Function ParseTunnelOutputLine(line As String, ByRef foundUrl As String, ByRef errorDetail As String) As Boolean
+            foundUrl = Nothing
+            errorDetail = Nothing
+            If String.IsNullOrWhiteSpace(line) Then Return False
+            Dim m = System.Text.RegularExpressions.Regex.Match(line, "https://[a-zA-Z0-9-]+\.trycloudflare\.com")
+            If m.Success Then
+                foundUrl = m.Value
+                Return True
+            End If
+            If line.IndexOf("ERR", StringComparison.Ordinal) >= 0 OrElse
+               line.IndexOf("FTL", StringComparison.Ordinal) >= 0 OrElse
+               line.IndexOf("429", StringComparison.Ordinal) >= 0 OrElse
+               line.IndexOf("failed", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+               line.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                errorDetail = line.Trim()
+            End If
+            Return False
+        End Function
+
+        Public Shared Function BuildTunnelFailureMessage(lastError As String) As String
+            If Not String.IsNullOrWhiteSpace(lastError) Then
+                If lastError.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    Return $"Could not start Cloudflare Tunnel: {lastError}"
+                End If
+                Return $"Could not start Cloudflare Tunnel ({lastError}). Check internet connectivity, firewall rules, or try again in a moment."
+            End If
+            Return "Could not retrieve a Cloudflare Tunnel link before timeout. Check internet connectivity or firewall access and try again."
+        End Function
+
         Private Shared Sub CaptureTunnelUrlFromOutput(sender As Object, e As DataReceivedEventArgs)
             If String.IsNullOrEmpty(e.Data) Then Return
-            Dim m = System.Text.RegularExpressions.Regex.Match(e.Data, "https://[a-zA-Z0-9-]+\.trycloudflare\.com")
-            If m.Success Then
-                _activeTunnelUrl = m.Value
+            Dim url As String = Nothing
+            Dim err As String = Nothing
+            If ParseTunnelOutputLine(e.Data, url, err) Then
+                _activeTunnelUrl = url
+            ElseIf Not String.IsNullOrWhiteSpace(err) Then
+                _lastTunnelError = err
             End If
         End Sub
 
@@ -598,26 +644,36 @@ Namespace BTA_OSG
         ''' </summary>
         Public Shared Async Function StartCloudflareTunnelHeadlessAsync(Optional statusCallback As Action(Of String) = Nothing) As Task(Of String)
             Try
+                _lastTunnelError = Nothing
                 If IsTunnelRunning AndAlso Not String.IsNullOrEmpty(_activeTunnelUrl) Then
                     statusCallback?.Invoke($"Cloudflare Live: {_activeTunnelUrl}")
                     Return _activeTunnelUrl
                 End If
 
-                EnsureMySqlRunning()
-                StartHeadlessServer()
+                statusCallback?.Invoke("Cloudflare: Starting local portal service...")
+                Await Task.Run(Sub()
+                                   EnsureMySqlRunning()
+                                   StartHeadlessServer()
+                               End Sub).ConfigureAwait(False)
 
                 Dim exePath = ResolveCloudflaredExecutable()
                 If String.IsNullOrEmpty(exePath) OrElse Not File.Exists(exePath) Then
-                    statusCallback?.Invoke("OSGPortal: cloudflared.exe not found in portal folder.")
+                    _lastTunnelError = "cloudflared.exe was not found in portal folder."
+                    statusCallback?.Invoke($"Cloudflare: {_lastTunnelError}")
                     Return Nothing
                 End If
 
                 SyncLock _syncLock
-                    If _cloudflaredProcess Is Nothing OrElse _cloudflaredProcess.HasExited Then
+                    If _cloudflaredProcess IsNot Nothing AndAlso _cloudflaredProcess.HasExited Then
+                        _cloudflaredProcess.Dispose()
+                        _cloudflaredProcess = Nothing
+                        _activeTunnelUrl = Nothing
+                    End If
+                    If _cloudflaredProcess Is Nothing Then
                         Dim uriStr = BuildTunnelTargetUrl()
                         Dim psi As New ProcessStartInfo With {
                             .FileName = exePath,
-                            .Arguments = $"tunnel --metrics localhost:20241 --url {uriStr}",
+                            .Arguments = BuildCloudflaredArguments(uriStr),
                             .CreateNoWindow = True,
                             .UseShellExecute = False,
                             .WindowStyle = ProcessWindowStyle.Hidden,
@@ -643,31 +699,60 @@ Namespace BTA_OSG
                 statusCallback?.Invoke("Cloudflare: Connecting secure tunnel...")
 
                 ' Query the metrics server on http://127.0.0.1:20241/quicktunnel or wait for output regex
-                Await PollTunnelUrlFromMetrics().ConfigureAwait(False)
+                Await PollTunnelUrlFromMetrics(statusCallback).ConfigureAwait(False)
 
                 If Not String.IsNullOrEmpty(_activeTunnelUrl) Then
                     WriteTunnelUrlJs(_activeTunnelUrl)
                     statusCallback?.Invoke($"Cloudflare Live: {_activeTunnelUrl}")
                     Return _activeTunnelUrl
                 Else
-                    statusCallback?.Invoke("Cloudflare: Tunnel active (Waiting for URL)")
+                    If String.IsNullOrWhiteSpace(_lastTunnelError) Then
+                        _lastTunnelError = "Timed out waiting for trycloudflare.com public link."
+                    End If
+                    StopTunnel()
+                    statusCallback?.Invoke($"Cloudflare: {_lastTunnelError}")
                     Return Nothing
                 End If
             Catch ex As Exception
+                _lastTunnelError = ex.Message
                 statusCallback?.Invoke("Failed to launch Cloudflare Tunnel: " & ex.Message)
                 Return Nothing
             End Try
         End Function
 
         ''' <summary>Waits for the public hostname to land: poll the local quicktunnel
-        ''' metrics endpoint every 400 ms up to 25 tries, while the output regex handlers
-        ''' race the same shared _activeTunnelUrl from the process pipe. Whichever source
-        ''' fills it first wins; the loop just stops.</summary>
-        Private Shared Async Function PollTunnelUrlFromMetrics() As Task
+        ''' metrics endpoint every 400 ms up to 45 tries (~18s), while the output regex handlers
+        ''' race the same shared _activeTunnelUrl from the process pipe. Stops immediately if
+        ''' cloudflared exits early so crashes/429s fail fast with real diagnostics.</summary>
+        Private Shared Async Function PollTunnelUrlFromMetrics(Optional statusCallback As Action(Of String) = Nothing) As Task
             Using client As New HttpClient() With {.Timeout = TimeSpan.FromSeconds(2)}
-                For i As Integer = 1 To 25
+                For i As Integer = 1 To 45
                     If Not String.IsNullOrEmpty(_activeTunnelUrl) Then
                         Exit For
+                    End If
+
+                    Dim exited As Boolean = False
+                    Dim exitCode As Integer = 0
+                    SyncLock _syncLock
+                        If _cloudflaredProcess Is Nothing OrElse _cloudflaredProcess.HasExited Then
+                            exited = True
+                            If _cloudflaredProcess IsNot Nothing Then
+                                Try
+                                    exitCode = _cloudflaredProcess.ExitCode
+                                Catch
+                                End Try
+                            End If
+                        End If
+                    End SyncLock
+                    If exited Then
+                        If String.IsNullOrWhiteSpace(_lastTunnelError) Then
+                            _lastTunnelError = $"cloudflared exited with code {exitCode}."
+                        End If
+                        Exit For
+                    End If
+
+                    If i > 1 AndAlso (i Mod 5 = 0) Then
+                        statusCallback?.Invoke($"Cloudflare: Waiting for public link ({(i * 400) \ 1000}s)...")
                     End If
 
                     Await Task.Delay(400).ConfigureAwait(False)
@@ -681,8 +766,10 @@ Namespace BTA_OSG
                                 Dim endIdx = json.IndexOf(""""c, startIdx)
                                 If endIdx > startIdx Then
                                     Dim host = json.Substring(startIdx, endIdx - startIdx)
-                                    _activeTunnelUrl = "https://" & host
-                                    Exit For
+                                    If Not String.IsNullOrWhiteSpace(host) Then
+                                        _activeTunnelUrl = "https://" & host
+                                        Exit For
+                                    End If
                                 End If
                             End If
                         End If

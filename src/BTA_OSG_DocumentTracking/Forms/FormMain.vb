@@ -108,9 +108,11 @@ Namespace BTA_OSG
         Private btnStartTunnel As Button
         Private btnPortalRefresh As Button
         Private btnPortalImportSelected As Button
+        Private prgPortalBusy As ProgressBar
         Private lblPortalStatus As Label
         Private lblPortalWatermark As Label
         Private _portalSubmissions As New List(Of PortalSubmission)()
+        Private _isTunnelConnecting As Boolean = False
 
         ' Dashboard Controls
         Private lblStatTotalDocs As Label

@@ -55,16 +55,26 @@ Namespace BTA_OSG
             btnPortalImportSelected.Enabled = False
             AddHandler btnPortalImportSelected.Click, AddressOf OnImportPortalSubmission
 
+            prgPortalBusy = New ProgressBar With {
+                .Style = ProgressBarStyle.Marquee,
+                .MarqueeAnimationSpeed = 30,
+                .Size = New Size(110, 14),
+                .Visible = False,
+                .Margin = New Padding(0, 14, 10, 0)
+            }
+
             lblPortalStatus = New Label With {
                 .Text = "OSG Portal Bridge: Standby",
                 .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontBody,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .AutoSize = True,
+                .AutoEllipsis = True,
+                .MaximumSize = New Size(520, 0),
                 .Margin = New Padding(0, 12, 0, 0)
             }
 
-            flwPortalActions.Controls.AddRange(New Control() {btnOpenPortal, btnStartTunnel, btnPortalRefresh, btnPortalImportSelected, lblPortalStatus})
+            flwPortalActions.Controls.AddRange(New Control() {btnOpenPortal, btnStartTunnel, btnPortalRefresh, btnPortalImportSelected, prgPortalBusy, lblPortalStatus})
             pnlPortalActionCard.Controls.Add(flwPortalActions)
 
             Dim pnlGridCard As New Panel With {
@@ -154,11 +164,16 @@ Namespace BTA_OSG
                     btnPortalImportSelected.Enabled = (_portalSubmissions.Count > 0)
                 End If
 
+                If Not _isTunnelConnecting Then
+                    If _portalSubmissions.Count = 0 Then
+                        lblPortalStatus.Text = "Portal Bridge: Connected (0 pending)"
+                    Else
+                        lblPortalStatus.Text = $"Portal Bridge: Connected ({_portalSubmissions.Count} pending)"
+                    End If
+                End If
                 If _portalSubmissions.Count = 0 Then
-                    lblPortalStatus.Text = "Portal Bridge: Connected (0 pending)"
                     DataGridStyler.SetEmptyState(dgvPortalQueue, lblPortalWatermark, "No unimported public submissions pending in external queue.")
                 Else
-                    lblPortalStatus.Text = $"Portal Bridge: Connected ({_portalSubmissions.Count} pending)"
                     DataGridStyler.SetPopulatedState(dgvPortalQueue, lblPortalWatermark)
                 End If
 
@@ -167,7 +182,7 @@ Namespace BTA_OSG
         End Sub
 
         Private Sub ApplyPortalFetchFailure(errorDetail As String)
-            If lblPortalStatus IsNot Nothing Then
+            If lblPortalStatus IsNot Nothing AndAlso Not _isTunnelConnecting Then
                 lblPortalStatus.Text = If(String.IsNullOrWhiteSpace(errorDetail),
                     "Portal Bridge: Offline / Unreachable",
                     "Portal Bridge: Offline / Unreachable (" & errorDetail & ")")
@@ -180,12 +195,12 @@ Namespace BTA_OSG
 
         Public Sub RefreshPortalQueue()
             If AppStartup.PortalBridgeClient Is Nothing OrElse Not AppSettings.Instance.PortalSettings.PortalEnabled Then
-                lblPortalStatus.Text = "Portal Bridge: Disabled"
+                If Not _isTunnelConnecting Then lblPortalStatus.Text = "Portal Bridge: Disabled"
                 DataGridStyler.SetEmptyState(dgvPortalQueue, lblPortalWatermark, "Public Portal Bridge is disabled in settings.")
                 Return
             End If
 
-            lblPortalStatus.Text = "Portal Bridge: Connecting"
+            If Not _isTunnelConnecting Then lblPortalStatus.Text = "Portal Bridge: Connecting"
             DataGridStyler.SetLoadingState(dgvPortalQueue, lblPortalWatermark)
 
             Task.Run(Async Function()
@@ -471,6 +486,20 @@ Namespace BTA_OSG
             End Try
         End Sub
 
+        Private Sub SetTunnelConnectingUiState(connecting As Boolean, Optional statusText As String = Nothing)
+            _isTunnelConnecting = connecting
+            If btnStartTunnel IsNot Nothing Then
+                btnStartTunnel.Enabled = Not connecting
+                If connecting Then btnStartTunnel.Text = "Connecting..."
+            End If
+            If prgPortalBusy IsNot Nothing Then
+                prgPortalBusy.Visible = connecting
+            End If
+            If statusText IsNot Nothing AndAlso lblPortalStatus IsNot Nothing Then
+                lblPortalStatus.Text = statusText
+            End If
+        End Sub
+
         Private Async Sub OnStartTunnelClicked(sender As Object, e As EventArgs)
             Try
                 If PortalServerManager.IsTunnelRunning AndAlso Not String.IsNullOrEmpty(PortalServerManager.ActiveTunnelUrl) Then
@@ -496,11 +525,8 @@ Namespace BTA_OSG
                     Return
                 End If
 
-                If btnStartTunnel IsNot Nothing Then
-                    btnStartTunnel.Enabled = False
-                    btnStartTunnel.Text = "Connecting..."
-                End If
-                If lblPortalStatus IsNot Nothing Then lblPortalStatus.Text = "Cloudflare: Launching headless tunnel..."
+                SetTunnelConnectingUiState(True, "Cloudflare: Launching headless tunnel...")
+                If lblStatusMessage IsNot Nothing Then lblStatusMessage.Text = "Starting Cloudflare Quick Tunnel..."
 
                 Dim tunnelUrl = Await PortalServerManager.StartCloudflareTunnelHeadlessAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(True)
 
@@ -510,29 +536,34 @@ Namespace BTA_OSG
                     Catch
                     End Try
 
+                    SetTunnelConnectingUiState(False, $"Cloudflare: {tunnelUrl}")
                     If btnStartTunnel IsNot Nothing Then
                         btnStartTunnel.Text = "Tunnel Online (Copy Link)"
                     End If
-                    If lblPortalStatus IsNot Nothing Then
-                        lblPortalStatus.Text = $"Cloudflare: {tunnelUrl}"
-                    End If
+                    If lblStatusMessage IsNot Nothing Then lblStatusMessage.Text = $"Cloudflare Tunnel online: {tunnelUrl}"
 
                     Using dlg As New FormTunnelStatus(tunnelUrl, FormTunnelStatus.TunnelContext.JustStarted)
                         dlg.ShowDialog(Me)
                     End Using
                 Else
+                    Dim errDetail = PortalServerManager.LastTunnelError
+                    SetTunnelConnectingUiState(False, If(String.IsNullOrWhiteSpace(errDetail), "Cloudflare: Tunnel unavailable", "Cloudflare: " & errDetail))
                     If btnStartTunnel IsNot Nothing Then
                         btnStartTunnel.Text = "&Cloudflare Tunnel"
                     End If
-                    MessageBox.Show("Could not start Cloudflare Tunnel or retrieve public link. Verify portal\cloudflared.exe exists.", "Cloudflare Tunnel", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    If lblStatusMessage IsNot Nothing Then lblStatusMessage.Text = lblPortalStatus.Text
+                    MessageBox.Show(PortalServerManager.BuildTunnelFailureMessage(errDetail), "Cloudflare Tunnel", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 End If
             Catch ex As Exception
+                SetTunnelConnectingUiState(False, "Cloudflare: " & ex.Message)
                 MessageBox.Show("Error starting Cloudflare Tunnel: " & ex.Message, "Cloudflare Tunnel", MessageBoxButtons.OK, MessageBoxIcon.Error)
                 If btnStartTunnel IsNot Nothing Then
                     btnStartTunnel.Text = "&Cloudflare Tunnel"
                 End If
             Finally
-                If btnStartTunnel IsNot Nothing Then btnStartTunnel.Enabled = True
+                If _isTunnelConnecting Then
+                    SetTunnelConnectingUiState(False)
+                End If
             End Try
         End Sub
     End Class

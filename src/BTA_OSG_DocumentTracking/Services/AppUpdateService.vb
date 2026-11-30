@@ -348,6 +348,7 @@ Namespace BTA_OSG
                     Dim tempZip = Path.Combine(tempDir, "BTA_OSG_DocumentTracking.zip")
                     Dim extractedDir = Path.Combine(tempDir, "extracted")
 
+                    progress?.Report(New DownloadProgressInfo With {.Percent = -1, .Label = "Connecting to release server..."})
                     Await StreamDownloadToAsync(downloadUrl, tempZip, progress, cancelToken)
                     If progress IsNot Nothing Then
                         progress.Report(New DownloadProgressInfo With {.Percent = 100, .Label = "Extracting package..."})
@@ -366,6 +367,7 @@ Namespace BTA_OSG
                     ArmApplyScript(tempDir, extractedExe, packageRoot)
                 Else
                     Dim tempExe = Path.Combine(tempDir, "BTA_OSG_DocumentTracking.exe")
+                    progress?.Report(New DownloadProgressInfo With {.Percent = -1, .Label = "Connecting to release server..."})
                     Await StreamDownloadToAsync(downloadUrl, tempExe, progress, cancelToken)
                     PortalServerManager.StopServer()
                     ArmApplyScript(tempDir, tempExe, Nothing)
@@ -412,6 +414,17 @@ Namespace BTA_OSG
             Using response = Await DownloadHttp.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancelToken).ConfigureAwait(False)
                 response.EnsureSuccessStatusCode()
                 Dim total As Long = If(response.Content.Headers.ContentLength.HasValue, response.Content.Headers.ContentLength.Value, -1)
+                If progress IsNot Nothing Then
+                    If total > 0 Then
+                        progress.Report(New DownloadProgressInfo With {
+                            .Percent = 0,
+                            .Label = String.Format("Downloading 0.0 of {0:0.0} MB (0%)", total / 1048576.0)})
+                    Else
+                        progress.Report(New DownloadProgressInfo With {
+                            .Percent = -1,
+                            .Label = "Downloading update package..."})
+                    End If
+                End If
                 Using source = Await response.Content.ReadAsStreamAsync().ConfigureAwait(False)
                     Using target As New FileStream(tempExe, FileMode.Create, FileAccess.Write)
                         Dim buffer(81919) As Byte

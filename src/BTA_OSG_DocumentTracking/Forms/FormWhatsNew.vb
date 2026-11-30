@@ -27,6 +27,8 @@ Namespace BTA_OSG
         Private pnlReading As Panel
         Private btnUpdateNow As Button
         Private flpFooter As FlowLayoutPanel
+        Private pnlDownloadProgress As Panel
+        Private lblDownloadStatus As Label
         Private prgDownload As ProgressBar
         Private btnCancelDownload As Button
         Private _downloadCts As System.Threading.CancellationTokenSource
@@ -201,6 +203,43 @@ Namespace BTA_OSG
             pnlFooter.Controls.Add(flpFooter)
             flpFooter.BringToFront()
 
+            pnlDownloadProgress = New Panel With {
+                .Dock = DockStyle.Bottom,
+                .Height = 50,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Visible = False
+            }
+            Dim pnlProgressBorder As New Panel With {
+                .Dock = DockStyle.Top,
+                .Height = 1,
+                .BackColor = CivicCalmTheme.ColorBorder
+            }
+            Dim pnlProgressInner As New Panel With {
+                .Dock = DockStyle.Fill,
+                .Padding = New Padding(20, 7, 20, 8),
+                .BackColor = CivicCalmTheme.ColorSurface
+            }
+            lblDownloadStatus = New Label With {
+                .Dock = DockStyle.Top,
+                .Height = 18,
+                .Font = CivicCalmTheme.FontFieldLabel,
+                .ForeColor = CivicCalmTheme.ColorInk,
+                .AutoEllipsis = True,
+                .Text = "Connecting to release server..."
+            }
+            prgDownload = New ProgressBar With {
+                .Dock = DockStyle.Bottom,
+                .Height = 12,
+                .Minimum = 0,
+                .Maximum = 100,
+                .Style = ProgressBarStyle.Blocks
+            }
+            pnlProgressInner.Controls.Add(prgDownload)
+            pnlProgressInner.Controls.Add(lblDownloadStatus)
+            pnlDownloadProgress.Controls.Add(pnlProgressInner)
+            pnlDownloadProgress.Controls.Add(pnlProgressBorder)
+            pnlProgressInner.BringToFront()
+
             Dim pnlContent As New Panel With {
                 .Dock = DockStyle.Fill,
                 .Padding = New Padding(20, 14, 20, 14),
@@ -227,6 +266,7 @@ Namespace BTA_OSG
             pnlContent.Controls.Add(pnlReading)
 
             Me.Controls.Add(pnlContent)
+            Me.Controls.Add(pnlDownloadProgress)
             Me.Controls.Add(pnlFooter)
             Me.Controls.Add(pnlHeader)
             pnlContent.BringToFront()
@@ -277,16 +317,6 @@ Namespace BTA_OSG
         Private Sub ShowUpdateNowButton()
             If btnUpdateNow IsNot Nothing OrElse String.IsNullOrEmpty(_downloadUrl) Then Return
 
-            If pnlReading IsNot Nothing Then
-                prgDownload = New ProgressBar With {
-                    .Dock = DockStyle.Bottom,
-                    .Height = 6,
-                    .Visible = False
-                }
-                pnlReading.Controls.Add(prgDownload)
-                pnlGroups.BringToFront()
-            End If
-
             btnUpdateNow = CivicCalmTheme.CreateIconButton("&Update && Restart Now", "arrow-clockwise", backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(6, 0, 0, 0))
             AddHandler btnUpdateNow.Click, AddressOf OnUpdateNowClicked
             flpFooter.Controls.Add(btnUpdateNow)
@@ -298,21 +328,55 @@ Namespace BTA_OSG
             flpFooter.Controls.Add(btnCancelDownload)
         End Sub
 
+        Friend Sub SetDownloadActiveState(active As Boolean)
+            If Me.IsDisposed Then Return
+            If active Then
+                If lblDownloadStatus IsNot Nothing Then lblDownloadStatus.Text = "Connecting to release server..."
+                If prgDownload IsNot Nothing Then
+                    prgDownload.Style = ProgressBarStyle.Marquee
+                    prgDownload.MarqueeAnimationSpeed = 30
+                    prgDownload.Value = 0
+                End If
+                If pnlDownloadProgress IsNot Nothing Then pnlDownloadProgress.Visible = True
+                If btnUpdateNow IsNot Nothing Then
+                    btnUpdateNow.Enabled = False
+                    btnUpdateNow.Text = "Updating..."
+                End If
+                If btnCancelDownload IsNot Nothing Then
+                    btnCancelDownload.Visible = True
+                    btnCancelDownload.Enabled = True
+                End If
+            Else
+                If pnlDownloadProgress IsNot Nothing Then pnlDownloadProgress.Visible = False
+                If prgDownload IsNot Nothing Then
+                    prgDownload.Style = ProgressBarStyle.Blocks
+                    prgDownload.Value = 0
+                End If
+                If btnCancelDownload IsNot Nothing Then btnCancelDownload.Visible = False
+                If btnUpdateNow IsNot Nothing Then
+                    btnUpdateNow.Enabled = True
+                    btnUpdateNow.Text = "&Update && Restart Now"
+                End If
+            End If
+        End Sub
+
+        Friend Sub ApplyDownloadProgress(info As DownloadProgressInfo)
+            If Me.IsDisposed OrElse prgDownload Is Nothing OrElse info Is Nothing Then Return
+            If info.Percent >= 0 Then
+                prgDownload.Style = ProgressBarStyle.Blocks
+                prgDownload.Value = Math.Min(100, Math.Max(0, info.Percent))
+            Else
+                prgDownload.Style = ProgressBarStyle.Marquee
+            End If
+            If Not String.IsNullOrEmpty(info.Label) AndAlso lblDownloadStatus IsNot Nothing Then
+                lblDownloadStatus.Text = info.Label
+            End If
+        End Sub
+
         Private Async Sub OnUpdateNowClicked(sender As Object, e As EventArgs)
-            btnUpdateNow.Enabled = False
-            If prgDownload IsNot Nothing Then prgDownload.Visible = True
+            SetDownloadActiveState(True)
             _downloadCts = New System.Threading.CancellationTokenSource()
-            If btnCancelDownload IsNot Nothing Then btnCancelDownload.Visible = True
-            Dim reporter As New Progress(Of DownloadProgressInfo)(Sub(p)
-                                                                      If Me.IsDisposed OrElse prgDownload Is Nothing Then Return
-                                                                      If p.Percent >= 0 Then
-                                                                          prgDownload.Style = ProgressBarStyle.Blocks
-                                                                          prgDownload.Value = Math.Min(100, p.Percent)
-                                                                      Else
-                                                                          prgDownload.Style = ProgressBarStyle.Marquee
-                                                                      End If
-                                                                      If Not String.IsNullOrEmpty(p.Label) Then btnUpdateNow.Text = p.Label
-                                                                  End Sub)
+            Dim reporter As New Progress(Of DownloadProgressInfo)(AddressOf ApplyDownloadProgress)
             If Await AppUpdateService.DownloadAndApplyAsync(_downloadUrl, Me, reporter, _downloadCts.Token) Then
                 Application.Exit()
                 Environment.Exit(0)
@@ -321,12 +385,7 @@ Namespace BTA_OSG
                 _downloadCts.Dispose()
                 _downloadCts = Nothing
             End If
-            If Not Me.IsDisposed Then
-                If prgDownload IsNot Nothing Then prgDownload.Visible = False
-                If btnCancelDownload IsNot Nothing Then btnCancelDownload.Visible = False
-                btnUpdateNow.Enabled = True
-                btnUpdateNow.Text = "&Update && Restart Now"
-            End If
+            SetDownloadActiveState(False)
         End Sub
 
         Private Shared Function Lines(ParamArray parts As String()) As String

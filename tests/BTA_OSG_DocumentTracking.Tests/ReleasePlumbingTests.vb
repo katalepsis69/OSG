@@ -148,5 +148,50 @@ Namespace BTA_OSG.Tests
             Assert.IsTrue(script.Contains("if exist ""C:\Apps\OSG\portal\config\secrets.local"""), "Package update must preserve existing workstation secrets.local while allowing fresh install when missing.")
             Assert.IsTrue(script.Contains("appsettings.local.json"), "Package update must preserve workstation SQL config.")
         End Sub
+
+        <TestMethod>
+        Public Sub FormWhatsNew_DownloadProgressStrip_ShowsClearLoadingAndPercentState()
+            Using dlg As New FormWhatsNew(hasUpdate:=True, latestVersion:="v3.4", downloadUrl:="https://example.com/update.zip", releaseNotes:="### Notes", alreadyChecked:=True, checkSucceeded:=True)
+                dlg.CreateControl()
+                dlg.SetDownloadActiveState(True)
+
+                Dim pnlProgress = GetPrivateField(Of Panel)(dlg, "pnlDownloadProgress")
+                Dim lblProgress = GetPrivateField(Of Label)(dlg, "lblDownloadStatus")
+                Dim prg = GetPrivateField(Of ProgressBar)(dlg, "prgDownload")
+                Dim btnUpdate = GetPrivateField(Of Button)(dlg, "btnUpdateNow")
+                Dim btnCancel = GetPrivateField(Of Button)(dlg, "btnCancelDownload")
+
+                Assert.IsNotNull(pnlProgress, "Dedicated download progress panel must exist.")
+                Assert.IsTrue(IsControlVisibleFlagSet(pnlProgress), "Download progress panel must be visible as soon as download starts.")
+                Assert.IsTrue(IsControlVisibleFlagSet(prg) AndAlso prg.Height >= 10, "ProgressBar must be clearly visible (>= 10px high).")
+                Assert.AreEqual(ProgressBarStyle.Marquee, prg.Style, "Initial connecting phase must show Marquee activity.")
+                Assert.IsTrue(lblProgress.Text.Contains("Connecting"), "Initial label must tell user it is connecting.")
+                Assert.AreEqual("Updating...", btnUpdate.Text, "Disabled button must keep concise label instead of squeezing MB status text.")
+                Assert.IsTrue(IsControlVisibleFlagSet(btnCancel), "Stop Download button must stay visible during download.")
+
+                dlg.ApplyDownloadProgress(New DownloadProgressInfo With {
+                    .Percent = 42,
+                    .Label = "Downloading 42.0 of 100.0 MB (42%)"
+                })
+                Assert.AreEqual(ProgressBarStyle.Blocks, prg.Style)
+                Assert.AreEqual(42, prg.Value)
+                Assert.AreEqual("Downloading 42.0 of 100.0 MB (42%)", lblProgress.Text)
+
+                dlg.SetDownloadActiveState(False)
+                Assert.IsFalse(IsControlVisibleFlagSet(pnlProgress))
+                Assert.IsTrue(btnUpdate.Enabled)
+            End Using
+        End Sub
+
+        Private Shared Function IsControlVisibleFlagSet(ctrl As Control) As Boolean
+            Dim m = GetType(Control).GetMethod("GetState", System.Reflection.BindingFlags.Instance Or System.Reflection.BindingFlags.NonPublic)
+            Return CBool(m.Invoke(ctrl, New Object() {2}))
+        End Function
+
+        Private Shared Function GetPrivateField(Of T As Class)(target As Object, fieldName As String) As T
+            Dim f = target.GetType().GetField(fieldName, System.Reflection.BindingFlags.Instance Or System.Reflection.BindingFlags.NonPublic Or System.Reflection.BindingFlags.Public)
+            If f Is Nothing Then Return Nothing
+            Return TryCast(f.GetValue(target), T)
+        End Function
     End Class
 End Namespace

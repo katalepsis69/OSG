@@ -1390,6 +1390,31 @@ Namespace BTA_OSG.Tests
             End Using
         End Sub
 
+        <TestMethod>
+        Public Sub PortalIntake_TunnelConnecting_ShowsBusyIndicatorAndPreservesStatusFromPollOverwrite()
+            Using main As New FormMain()
+                main.CreateControl()
+                InvokeMethod(main, "SetTunnelConnectingUiState", True, "Cloudflare: Launching tunnel...")
+                Dim lblStatus = FieldVal(Of Label)(main, "lblPortalStatus")
+                Dim prgBusy = FieldVal(Of ProgressBar)(main, "prgPortalBusy")
+                Dim btnTunnel = FieldVal(Of Button)(main, "btnStartTunnel")
+
+                Assert.IsNotNull(prgBusy, "Portal Intake toolbar must include a busy indicator for tunnel startup.")
+                Assert.IsTrue(prgBusy.Visible, "Busy indicator must be visible while tunnel is connecting.")
+                Assert.IsFalse(btnTunnel.Enabled)
+                Assert.AreEqual("Cloudflare: Launching tunnel...", lblStatus.Text)
+
+                ' Simulate background poll tick finishing while tunnel is still connecting
+                InvokeMethod(main, "SwitchNavView", 7)
+                main.UpdatePortalIntakeBadgeAndQueue(New System.Collections.Generic.List(Of PortalSubmission)())
+                Assert.AreEqual("Cloudflare: Launching tunnel...", lblStatus.Text, "Background queue poll must not overwrite live tunnel connection status.")
+
+                InvokeMethod(main, "SetTunnelConnectingUiState", False, "Portal Bridge: Connected (0 pending)")
+                Assert.IsFalse(prgBusy.Visible)
+                Assert.IsTrue(btnTunnel.Enabled)
+            End Using
+        End Sub
+
         Private NotInheritable Class CollectingTraceListener
             Inherits System.Diagnostics.TraceListener
 

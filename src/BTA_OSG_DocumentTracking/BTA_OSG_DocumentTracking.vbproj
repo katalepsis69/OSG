@@ -11,10 +11,10 @@
     <OptionCompare>Binary</OptionCompare>
     <OptionInfer>On</OptionInfer>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
-    <Version>3.2</Version>
-    <AssemblyVersion>3.2.0</AssemblyVersion>
-    <FileVersion>3.2.0</FileVersion>
-    <InformationalVersion>3.2+2026-11-09T00:01:35Z</InformationalVersion>
+    <Version>3.3</Version>
+    <AssemblyVersion>3.3.0</AssemblyVersion>
+    <FileVersion>3.3.0</FileVersion>
+    <InformationalVersion>3.3+2026-11-30T03:31:09Z</InformationalVersion>
     <Company>Bangsamoro Transition Authority</Company>
     <Product>BTA OSG Document Tracking &amp; Monitoring System</Product>
     <Description>Parliamentary Document Status Tracking and Monitoring System</Description>

@@ -126,12 +126,18 @@ Namespace BTA_OSG
                 ' The AppData file is the fallback written when the install folder is read-only,
                 ' so it applies before the wizard's appsettings.local.json, never after it.
                 Dim appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BTA_OSG_DocumentTracking", "appsettings.json")
+                Dim localOverridePath = Path.Combine(baseDir, "Resources", "appsettings.local.json")
                 paths.Add(appData)
-                paths.Add(Path.Combine(baseDir, "Resources", "appsettings.local.json"))
+                paths.Add(localOverridePath)
+
+                Dim shippedRemoteBaseUrl As String = ""
+                Dim shippedRemoteBridgeKey As String = ""
 
                 Dim options As New JsonSerializerOptions With {.PropertyNameCaseInsensitive = True}
                 For Each configPath In paths
                     If Not File.Exists(configPath) Then Continue For
+                    Dim isUserLayer = String.Equals(configPath, appData, StringComparison.OrdinalIgnoreCase) OrElse
+                                      String.Equals(configPath, localOverridePath, StringComparison.OrdinalIgnoreCase)
                     Dim json As String = ""
                     Try
                         If Not TryReadLayer(File.ReadAllText(configPath), json) Then
@@ -146,7 +152,25 @@ Namespace BTA_OSG
                         If root.Rfid IsNot Nothing Then settings.RfidSettings = root.Rfid
                         If root.PdfLink IsNot Nothing Then settings.PdfLinkSettings = root.PdfLink
                         If root.Session IsNot Nothing Then settings.SessionSettings = root.Session
-                        If root.Portal IsNot Nothing Then settings.PortalSettings = root.Portal
+                        If root.Portal IsNot Nothing Then
+                            If Not isUserLayer Then
+                                If IsExplicitRemotePortalUrl(root.Portal.BaseUrl) Then
+                                    shippedRemoteBaseUrl = root.Portal.BaseUrl.Trim()
+                                    shippedRemoteBridgeKey = If(root.Portal.BridgeKey, "").Trim()
+                                Else
+                                    shippedRemoteBaseUrl = ""
+                                    shippedRemoteBridgeKey = ""
+                                End If
+                            ElseIf Not String.IsNullOrEmpty(shippedRemoteBaseUrl) AndAlso IsLegacyDefaultPortalUrl(root.Portal.BaseUrl) Then
+                                root.Portal.BaseUrl = shippedRemoteBaseUrl
+                                If Not String.IsNullOrEmpty(shippedRemoteBridgeKey) AndAlso
+                                   (String.IsNullOrWhiteSpace(root.Portal.BridgeKey) OrElse
+                                    String.Equals(root.Portal.BridgeKey.Trim(), "4e5a9b71f92e482db591c890a82b9a714e5a9b71f92e482db591c890a82b9a71", StringComparison.OrdinalIgnoreCase)) Then
+                                    root.Portal.BridgeKey = shippedRemoteBridgeKey
+                                End If
+                            End If
+                            settings.PortalSettings = root.Portal
+                        End If
                         If root.Window IsNot Nothing Then settings.WindowSettings = root.Window
                         If root.UiState IsNot Nothing Then settings.UiStateSettings = root.UiState
                     Catch ex As Exception
@@ -161,6 +185,21 @@ Namespace BTA_OSG
                 System.Diagnostics.Trace.TraceWarning($"AppSettings load failed: {ex.Message}")
             End Try
             Return settings
+        End Function
+
+        Private Shared Function IsExplicitRemotePortalUrl(url As String) As Boolean
+            If String.IsNullOrWhiteSpace(url) Then Return False
+            Dim trimmed = url.Trim()
+            If String.Equals(trimmed, "https://portal.bta-osg.gov.ph", StringComparison.OrdinalIgnoreCase) Then Return False
+            Return Not PortalServerManager.IsLoopbackBaseUrl(trimmed)
+        End Function
+
+        Private Shared Function IsLegacyDefaultPortalUrl(url As String) As Boolean
+            If String.IsNullOrWhiteSpace(url) Then Return True
+            Dim trimmed = url.Trim().TrimEnd("/"c)
+            Return String.Equals(trimmed, "https://portal.bta-osg.gov.ph", StringComparison.OrdinalIgnoreCase) OrElse
+                   String.Equals(trimmed, "http://localhost:8085", StringComparison.OrdinalIgnoreCase) OrElse
+                   String.Equals(trimmed, "http://127.0.0.1:8085", StringComparison.OrdinalIgnoreCase)
         End Function
 
         Public Shared Sub Save(settings As AppSettings)

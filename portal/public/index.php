@@ -538,15 +538,17 @@ $activePage = 'index';
 
             try {
                 var rawSaved = window.localStorage.getItem(storageKey);
-                if (rawSaved && elName && elEmail && elPhone &&
-                    elName.value.trim() === '' && elEmail.value.trim() === '' && elPhone.value.trim() === '') {
+                if (rawSaved) {
                     var saved = JSON.parse(rawSaved);
                     if (saved && (saved.full_name || saved.email || saved.phone)) {
-                        if (saved.full_name) elName.value = saved.full_name;
-                        if (elGender && saved.gender) elGender.value = saved.gender;
-                        if (saved.email) elEmail.value = saved.email;
-                        if (saved.phone) elPhone.value = (typeof formatPhone === 'function') ? formatPhone(saved.phone) : saved.phone;
                         if (clearSavedBtn) clearSavedBtn.hidden = false;
+                        if (elName && elEmail && elPhone &&
+                            elName.value.trim() === '' && elEmail.value.trim() === '' && elPhone.value.trim() === '') {
+                            if (saved.full_name) elName.value = saved.full_name;
+                            if (elGender && saved.gender) elGender.value = saved.gender;
+                            if (saved.email) elEmail.value = saved.email;
+                            if (saved.phone) elPhone.value = (typeof formatPhone === 'function') ? formatPhone(saved.phone) : saved.phone;
+                        }
                     }
                 }
             } catch (e) {}

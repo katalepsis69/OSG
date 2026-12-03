@@ -7,7 +7,7 @@ Namespace BTA_OSG
         Public Property BaseUrl As String = "https://portal.bta-osg.gov.ph"
         Public Property BridgeKey As String = ""
         Public Property PollIntervalSeconds As Integer = 60
-        Public Property TimeoutSeconds As Integer = 10
+        Public Property TimeoutSeconds As Integer = 25
         ' Mail credentials for the bundled portal ride the encrypted settings file. Empty
         ' means the portal cannot send mail until the operator configures them; no live
         ' key ships in source.

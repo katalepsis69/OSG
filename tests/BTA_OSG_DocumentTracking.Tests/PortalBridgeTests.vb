@@ -72,6 +72,27 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
+        Public Sub PortalBridge_ResolveEffectiveTimeoutSeconds_EnforcesRemoteFloorOverLegacyLocalSetting()
+            Dim remoteLegacy As New PortalSettings With {
+                .BaseUrl = "https://bta-osg-portal.alwaysdata.net",
+                .TimeoutSeconds = 10
+            }
+            Assert.AreEqual(25, PortalBridge.ResolveEffectiveTimeoutSeconds(remoteLegacy))
+
+            Dim loopbackFast As New PortalSettings With {
+                .BaseUrl = "http://127.0.0.1:8085",
+                .TimeoutSeconds = 5
+            }
+            Assert.AreEqual(5, PortalBridge.ResolveEffectiveTimeoutSeconds(loopbackFast))
+
+            Dim loopbackTiny As New PortalSettings With {
+                .BaseUrl = "http://127.0.0.1:8085",
+                .TimeoutSeconds = 1
+            }
+            Assert.AreEqual(3, PortalBridge.ResolveEffectiveTimeoutSeconds(loopbackTiny))
+        End Sub
+
+        <TestMethod>
         Public Async Function PortalBridge_WhenDisabled_ReturnsSafeFallbacksWithoutNetwork() As Task
             Dim settings As New PortalSettings With {
                 .PortalEnabled = False,

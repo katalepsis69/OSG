@@ -718,11 +718,15 @@ Namespace BTA_OSG
                AppUpdateService.IsSameVersion(New Version(2, 2), New Version(2, 1, 6, 0)) Then
                 Return (False, "Version part-count normalization failed.")
             End If
-            If AppUpdateService.FormatVersion(New Version(2, 2, 0, 0)) <> "2.2" OrElse AppUpdateService.FormatVersion(New Version(2, 1, 6, 0)) <> "2.1" Then
+            If AppUpdateService.FormatVersion(New Version(2, 2, 0, 0)) <> "2.2" OrElse
+               AppUpdateService.FormatVersion(New Version(3, 4, 1, 0)) <> "3.4.1" OrElse
+               AppUpdateService.FormatVersion(New Version(2, 1, 6, 0)) <> "2.1.6" Then
                 Return (False, "Version display formatting failed.")
             End If
-            If AppUpdateService.FormatTagLabel("v2.1.5") <> "v2.1" OrElse AppUpdateService.FormatTagLabel("v2.2") <> "v2.2" Then
-                Return (False, "Release tag labels were not reduced to two parts.")
+            If AppUpdateService.FormatTagLabel("v3.4.1") <> "v3.4.1" OrElse
+               AppUpdateService.FormatTagLabel("v2.1.5") <> "v2.1.5" OrElse
+               AppUpdateService.FormatTagLabel("v2.2") <> "v2.2" Then
+                Return (False, "Release tag display formatting failed.")
             End If
             ' Matching keys must survive short version numbers: a two-part tag is what every
             ' release uses now, and comparing it to a curated entry must not throw.

@@ -185,17 +185,20 @@ Namespace BTA_OSG
     End Function
 
     ''' <summary>
-    ''' Version as the office reads it: always two parts, so a 2.1.6.0 build reads "2.1"
-    ''' while a two-part release reads "2.2". One scheme everywhere versions are shown.
+    ''' Version as the office reads it: two parts when patch is zero ("3.4.0.0" -> "3.4"),
+    ''' or three parts when a patch number is present ("3.4.1.0" -> "3.4.1").
     ''' </summary>
     Friend Function FormatVersion(v As Version) As String
         If v Is Nothing Then Return ""
+        If v.Build > 0 Then
+            Return v.Major & "." & v.Minor & "." & v.Build
+        End If
         Return v.Major & "." & v.Minor
     End Function
 
     ''' <summary>
-    ''' Release tag as the office reads it: "v2.1.5" and "v2.1.6" both read "v2.1".
-    ''' Unparsable tags pass through untouched.
+    ''' Release tag as the office reads it: "v3.4.1" stays "v3.4.1", while "v3.4.0" and "v3.4"
+    ''' both read "v3.4". Unparsable tags pass through untouched.
     ''' </summary>
     Friend Function FormatTagLabel(tagName As String) As String
         Dim parsed As Version = Nothing

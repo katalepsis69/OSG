@@ -38,11 +38,23 @@ Namespace BTA_OSG
                 _httpClient = httpClient
             Else
                 _httpClient = New HttpClient()
-                _httpClient.Timeout = TimeSpan.FromSeconds(Math.Max(3, _settings.TimeoutSeconds))
+                _httpClient.Timeout = TimeSpan.FromSeconds(ResolveEffectiveTimeoutSeconds(_settings))
             End If
 
             _auditService = auditService
         End Sub
+
+        ''' <summary>
+        ''' Remote HTTPS hosts (e.g. AlwaysData) incur cross-region TLS renegotiation and cold
+        ''' PHP/MySQL startup latency, so enforce a 25s floor even if an older local settings file
+        ''' persisted TimeoutSeconds=10; loopback portals keep the shorter floor for fast offline fail.
+        ''' </summary>
+        Friend Shared Function ResolveEffectiveTimeoutSeconds(settings As PortalSettings) As Integer
+            Dim configured = If(settings IsNot Nothing, settings.TimeoutSeconds, 25)
+            Dim baseUrl = If(settings IsNot Nothing, settings.BaseUrl, "")
+            Dim minFloor = If(Not String.IsNullOrWhiteSpace(baseUrl) AndAlso Not PortalServerManager.IsLoopbackBaseUrl(baseUrl), 25, 3)
+            Return Math.Max(minFloor, configured)
+        End Function
 
         Public Async Function FetchExternalQueueAsync() As Task(Of List(Of PortalSubmission)) Implements IPortalBridge.FetchExternalQueueAsync
             Dim list As New List(Of PortalSubmission)()

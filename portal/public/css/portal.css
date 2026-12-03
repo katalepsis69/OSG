@@ -798,6 +798,10 @@ body {
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+.portal-btn-utility[hidden] {
+    display: none;
+}
+
 .portal-btn-utility:hover {
     background-color: var(--color-canvas);
     border-color: var(--color-primary);

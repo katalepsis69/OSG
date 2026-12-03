@@ -263,6 +263,11 @@ Namespace BTA_OSG
                     Return False
                 End If
 
+                Dim portalDir = Path.GetDirectoryName(publicDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+                If Not String.IsNullOrEmpty(portalDir) Then
+                    Directory.CreateDirectory(Path.Combine(portalDir, "storage"))
+                End If
+
                 Dim targetHost = ResolveLoopbackHostAndPort()
                 Dim psi As New ProcessStartInfo With {
                     .FileName = phpExe,
@@ -307,6 +312,11 @@ Namespace BTA_OSG
                 If File.Exists(cacertPath) Then
                     args &= $"-d curl.cainfo=""{cacertPath}"" -d openssl.cafile=""{cacertPath}"" "
                 End If
+            End If
+            Dim portalDir = Path.GetDirectoryName(publicDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+            If Not String.IsNullOrEmpty(portalDir) Then
+                Dim logPath = Path.Combine(portalDir, "storage", "php_errors.log")
+                args &= $"-d error_log=""{logPath}"" "
             End If
             args &= $"-S {host} -t ""{publicDir}"""
             Return args

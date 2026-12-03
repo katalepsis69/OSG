@@ -40,6 +40,29 @@ Namespace BTA_OSG.Tests
             End Try
         End Sub
 
+        <TestMethod>
+        Public Sub AppSettings_ShippedRemotePortalUrl_IsNotClobberedByStaleLocalhostDefault()
+            Dim resources = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources")
+            Dim shippedPath = Path.Combine(resources, "appsettings.Production.json")
+            Dim localPath = Path.Combine(resources, "appsettings.local.json")
+            Dim shippedExisting = If(File.Exists(shippedPath), File.ReadAllText(shippedPath), Nothing)
+            Dim localExisting = If(File.Exists(localPath), File.ReadAllText(localPath), Nothing)
+            Try
+                Directory.CreateDirectory(resources)
+                File.WriteAllText(shippedPath, "{ ""Portal"": { ""PortalEnabled"": true, ""BaseUrl"": ""https://bta-osg-portal.alwaysdata.net"", ""BridgeKey"": ""shipped-key"", ""TimeoutSeconds"": 25 } }")
+                File.WriteAllText(localPath, "{ ""IsConfigured"": true, ""Portal"": { ""PortalEnabled"": true, ""BaseUrl"": ""http://localhost:8085"", ""BridgeKey"": """" } }")
+
+                AppSettings.Reload()
+
+                Assert.AreEqual("https://bta-osg-portal.alwaysdata.net", AppSettings.Instance.PortalSettings.BaseUrl)
+                Assert.AreEqual("shipped-key", AppSettings.Instance.PortalSettings.BridgeKey)
+            Finally
+                Restore(shippedPath, shippedExisting)
+                Restore(localPath, localExisting)
+                AppSettings.Reload()
+            End Try
+        End Sub
+
         Private Shared Sub Restore(path As String, content As String)
             If content Is Nothing Then
                 If File.Exists(path) Then File.Delete(path)

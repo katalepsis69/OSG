@@ -123,6 +123,7 @@ Namespace BTA_OSG.Tests
                 Assert.IsTrue(args.Contains($"-c ""{iniPath}"""))
                 Assert.IsTrue(args.Contains($"-d curl.cainfo=""{cacert}"""))
                 Assert.IsTrue(args.Contains($"-d openssl.cafile=""{cacert}"""))
+                Assert.IsTrue(args.Contains("-d error_log=""C:\App\portal\storage\php_errors.log"""))
             Finally
                 If System.IO.Directory.Exists(dir) Then System.IO.Directory.Delete(dir, True)
             End Try

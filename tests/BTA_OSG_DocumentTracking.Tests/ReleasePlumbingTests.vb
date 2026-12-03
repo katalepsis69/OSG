@@ -47,14 +47,18 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
-        Public Sub FormatVersion_AlwaysTwoParts()
+        Public Sub FormatVersion_PreservesNonZeroPatchUpToThreeParts()
             Assert.AreEqual("2.2", AppUpdateService.FormatVersion(New Version(2, 2, 0, 0)))
-            Assert.AreEqual("2.1", AppUpdateService.FormatVersion(New Version(2, 1, 6, 0)))
+            Assert.AreEqual("3.4", AppUpdateService.FormatVersion(New Version(3, 4)))
+            Assert.AreEqual("3.4.1", AppUpdateService.FormatVersion(New Version(3, 4, 1, 0)))
+            Assert.AreEqual("2.1.6", AppUpdateService.FormatVersion(New Version(2, 1, 6, 0)))
         End Sub
 
         <TestMethod>
-        Public Sub FormatTagLabel_ReducesToTwoParts()
-            Assert.AreEqual("v2.1", AppUpdateService.FormatTagLabel("v2.1.5"))
+        Public Sub FormatTagLabel_PreservesThreePartTagsAndTrimsZeroPatch()
+            Assert.AreEqual("v3.4.1", AppUpdateService.FormatTagLabel("v3.4.1"))
+            Assert.AreEqual("v2.1.5", AppUpdateService.FormatTagLabel("v2.1.5"))
+            Assert.AreEqual("v3.4", AppUpdateService.FormatTagLabel("v3.4.0"))
             Assert.AreEqual("v2.2", AppUpdateService.FormatTagLabel("v2.2"))
             Assert.AreEqual("weird-tag", AppUpdateService.FormatTagLabel("weird-tag"))
         End Sub

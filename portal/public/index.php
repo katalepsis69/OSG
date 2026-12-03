@@ -300,7 +300,10 @@ $activePage = 'index';
                 </div>
 
                 <div class="portal-form-grid">
-                    <h2 class="portal-form-section">Requester Details</h2>
+                    <div class="portal-form-section" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+                        <h2 style="font-size: inherit; font-weight: inherit; color: inherit; margin: 0;">Requester Details</h2>
+                        <button type="button" id="btn_clear_requester" class="portal-btn-utility" hidden>Clear saved details</button>
+                    </div>
                     <!-- Row 1: Full Name & Gender -->
                     <div class="portal-col-6">
                         <div class="portal-form-group">
@@ -526,6 +529,40 @@ $activePage = 'index';
 
         var intakeForm = document.getElementById('intakeForm');
         if (intakeForm) {
+            var storageKey = 'osg_portal_requester_v1';
+            var clearSavedBtn = document.getElementById('btn_clear_requester');
+            var elName = document.getElementById('full_name');
+            var elGender = document.getElementById('gender');
+            var elEmail = document.getElementById('email');
+            var elPhone = document.getElementById('phone');
+
+            try {
+                var rawSaved = window.localStorage.getItem(storageKey);
+                if (rawSaved && elName && elEmail && elPhone &&
+                    elName.value.trim() === '' && elEmail.value.trim() === '' && elPhone.value.trim() === '') {
+                    var saved = JSON.parse(rawSaved);
+                    if (saved && (saved.full_name || saved.email || saved.phone)) {
+                        if (saved.full_name) elName.value = saved.full_name;
+                        if (elGender && saved.gender) elGender.value = saved.gender;
+                        if (saved.email) elEmail.value = saved.email;
+                        if (saved.phone) elPhone.value = (typeof formatPhone === 'function') ? formatPhone(saved.phone) : saved.phone;
+                        if (clearSavedBtn) clearSavedBtn.hidden = false;
+                    }
+                }
+            } catch (e) {}
+
+            if (clearSavedBtn) {
+                clearSavedBtn.addEventListener('click', function() {
+                    try { window.localStorage.removeItem(storageKey); } catch (e) {}
+                    if (elName) elName.value = '';
+                    if (elGender) elGender.value = 'Prefer not to say';
+                    if (elEmail) elEmail.value = '';
+                    if (elPhone) elPhone.value = '';
+                    clearSavedBtn.hidden = true;
+                    if (elName) elName.focus();
+                });
+            }
+
             function clearFieldError(el) {
                 if (!el) return;
                 el.removeAttribute('aria-invalid');
@@ -600,6 +637,15 @@ $activePage = 'index';
                     firstInvalid.focus();
                     return;
                 }
+
+                try {
+                    window.localStorage.setItem(storageKey, JSON.stringify({
+                        full_name: fullName ? fullName.value.trim() : '',
+                        gender: elGender ? elGender.value : 'Prefer not to say',
+                        email: email ? email.value.trim() : '',
+                        phone: phone ? phone.value.trim() : ''
+                    }));
+                } catch (err) {}
 
                 intakeForm.dataset.busy = '1';
                 var btn = intakeForm.querySelector('button[type="submit"]');

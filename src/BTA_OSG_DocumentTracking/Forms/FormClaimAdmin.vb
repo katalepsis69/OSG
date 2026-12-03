@@ -31,7 +31,7 @@ Namespace BTA_OSG
 
         Private Sub InitializeForm()
             AppAssets.ApplyFormIcon(Me)
-            Me.Text = "BTA OSG Document Tracking : System Administrator"
+            Me.Text = "BTA OSG Document Tracking : Secretary-General"
             Me.StartPosition = FormStartPosition.CenterScreen
             Me.FormBorderStyle = FormBorderStyle.FixedDialog
             Me.MaximizeBox = False
@@ -73,7 +73,7 @@ Namespace BTA_OSG
                 .AutoSize = True
             }
             Dim lblSubtitle As New Label With {
-                .Text = "This station has no System Administrator yet.",
+                .Text = "This station has no Secretary-General administrator yet.",
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .Dock = DockStyle.Top,
@@ -105,7 +105,7 @@ Namespace BTA_OSG
             txtFullName = NewInput(0)
             txtCardUid = NewInput(1)
             txtDesk = NewInput(2)
-            txtDesk.Text = "ICT / Systems Administration"
+            txtDesk.Text = SectionNames.SGOffice
 
             AddFieldRow(pnlFields, 0, "&Full name:", txtFullName)
             AddFieldRow(pnlFields, 1, "RFID &card UID:", txtCardUid)
@@ -163,6 +163,10 @@ Namespace BTA_OSG
 
             Me.Controls.Add(pnlRoot)
             Me.Controls.Add(pnlFooter)
+            Dim preferredRoot = pnlRoot.GetPreferredSize(New Size(560, 0))
+            Dim targetHeight = Math.Max(372, preferredRoot.Height + pnlFooter.Height + 12)
+            Me.ClientSize = New Size(560, targetHeight)
+            Me.MinimumSize = Me.Size
             Me.AcceptButton = btnClaim
             Me.CancelButton = btnCancel
             epValidation = New ErrorProvider()
@@ -171,7 +175,7 @@ Namespace BTA_OSG
         Private Shared Function NewInput(tabIndex As Integer) As TextBox
             Return New TextBox With {
                 .Dock = DockStyle.Fill,
-                .Margin = New Padding(0, 2, 0, 2),
+                .Margin = New Padding(0, 2, 20, 2),
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .BorderStyle = BorderStyle.FixedSingle,
@@ -211,7 +215,7 @@ Namespace BTA_OSG
             Dim fullName = txtFullName.Text.Trim()
             Dim cardUid = EmbeddedDB.SanitizeCardUid(txtCardUid.Text)
             Dim desk = txtDesk.Text.Trim()
-            If desk.Length = 0 Then desk = "ICT / Systems Administration"
+            If desk.Length = 0 Then desk = SectionNames.SGOffice
 
             If fullName.Length = 0 Then
                 epValidation.SetError(txtFullName, "Enter the name of the officer who will administer this station.")
@@ -246,7 +250,7 @@ Namespace BTA_OSG
 
             SetBusy(True)
             Try
-                Dim claimed = Program.Coordinator.RegisterUser(fullName, "System Administrator", desk, cardUid,
+                Dim claimed = Program.Coordinator.RegisterUser(fullName, "Secretary-General", desk, cardUid,
                                                                canRoute:=True, canMove:=True, canSoftCopy:=True,
                                                                enrolledByName:=fullName, enrolledByUserId:=0,
                                                                claimGuard:=True)
@@ -297,7 +301,7 @@ Namespace BTA_OSG
             Dim masked = EmbeddedDB.MaskUid(cardUid)
             Try
                 AppStartup.AuditService.LogEvent("ADMIN_CLAIMED", "User", Nothing, Nothing, Nothing,
-                                                 "System Administrator " & fullName & " enrolled with card " & masked, True, Nothing)
+                                                 "Secretary-General " & fullName & " enrolled with card " & masked, True, Nothing)
             Catch ex As Exception
                 ' The enrolment is the fact that matters; a lost audit row must not read as a
                 ' failed claim and invite a second, conflicting attempt.

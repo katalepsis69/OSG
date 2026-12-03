@@ -60,8 +60,14 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontSectionHeader,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .AutoSize = True,
+                .MaximumSize = New Size(Math.Max(400, Me.ClientSize.Width - 60), 0),
                 .Margin = New Padding(0, 0, 0, 6)
             }
+            AddHandler Me.Resize, Sub()
+                                      If lblTitle IsNot Nothing AndAlso Not Me.IsDisposed Then
+                                          lblTitle.MaximumSize = New Size(Math.Max(400, Me.ClientSize.Width - 60), 0)
+                                      End If
+                                  End Sub
 
             Dim flwMeta As New FlowLayoutPanel With {
                 .AutoSize = True,
@@ -168,6 +174,9 @@ Namespace BTA_OSG
             For Each b In barButtons
                 b.Padding = New Padding(6, 0, 8, 0)
             Next
+            Dim tipAttach As New ToolTip()
+            tipAttach.SetToolTip(btnAttachLink, "Attach or update soft-copy PDF/Drive link (available once document status is Released).")
+            AddHandler Me.FormClosed, Sub() tipAttach.Dispose()
             pnlActions.Controls.AddRange(barButtons)
             Return pnlActions
         End Function

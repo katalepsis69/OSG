@@ -128,5 +128,49 @@ Namespace BTA_OSG.Tests
             Assert.IsTrue(NetworkPrep.PrepScript.Contains("Set-Service -Name $svc.Name -StartupType Automatic"),
                           "SQL Server service startup must be set to Automatic so reboots do not leave client workstations offline.")
         End Sub
+
+        <TestMethod>
+        Public Sub SecretaryGeneral_AuthorizesSetupBadge_AndCountsAsExistingAdmin()
+            EmbeddedDB.Initialize()
+            EmbeddedDB.ResetTerminalLockout()
+
+            EmbeddedDB.AddUser("SECGENADM1", "Office Secretary-General", "Secretary-General", SectionNames.SGOffice)
+            Assert.IsTrue(Program.AdministratorExists(), "Secretary-General must satisfy AdministratorExists.")
+
+            Dim sgAuth = FormConnect.AuthorizeSetupBadge("SECGENADM1")
+            Assert.IsTrue(sgAuth.Authorized, "Active Secretary-General badge must authorize station setup.")
+
+            EmbeddedDB.AddUser("RECHEAD01", "Records Head", SectionNames.Records, SectionNames.Records)
+            Dim recAuth = FormConnect.AuthorizeSetupBadge("RECHEAD01")
+            Assert.IsFalse(recAuth.Authorized, "Section head badge must not authorize station setup.")
+        End Sub
+
+        <TestMethod>
+        Public Sub FormConnect_ApplyPortalFormFieldsAndSave_PreservesConfiguredRemotePortalUrl()
+            Dim localPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "appsettings.local.json")
+            Dim prevLocal = If(System.IO.File.Exists(localPath), System.IO.File.ReadAllText(localPath), Nothing)
+            Try
+                Using dlg As New FormConnect()
+                    Dim s = AppSettings.Instance
+                    s.PortalSettings.BaseUrl = "https://bta-osg-portal.alwaysdata.net"
+                    s.PortalSettings.BridgeKey = "08a59dcac8dc7066b5a605ee4b0c721dbd7ef9a367c421eb8b46cafd169cfd6f"
+
+                    Dim mi = GetType(FormConnect).GetMethod("ApplyPortalFormFieldsAndSave", System.Reflection.BindingFlags.NonPublic Or System.Reflection.BindingFlags.Instance)
+                    Assert.IsNotNull(mi)
+                    mi.Invoke(dlg, New Object() {s, True})
+
+                    Assert.AreEqual("https://bta-osg-portal.alwaysdata.net", s.PortalSettings.BaseUrl,
+                                    "Saving in demo mode must preserve a configured remote portal URL instead of overwriting with localhost.")
+                    Assert.AreEqual("08a59dcac8dc7066b5a605ee4b0c721dbd7ef9a367c421eb8b46cafd169cfd6f", s.PortalSettings.BridgeKey)
+                End Using
+            Finally
+                If prevLocal Is Nothing Then
+                    If System.IO.File.Exists(localPath) Then System.IO.File.Delete(localPath)
+                Else
+                    System.IO.File.WriteAllText(localPath, prevLocal)
+                End If
+                AppSettings.Reload()
+            End Try
+        End Sub
     End Class
 End Namespace

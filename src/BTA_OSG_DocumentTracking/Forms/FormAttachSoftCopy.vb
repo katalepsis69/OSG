@@ -37,21 +37,22 @@ Namespace BTA_OSG
             AppAssets.ApplyFormIcon(Me)
 
             Me.Text = "Attach / Update Soft-Copy Document"
-            Me.Size = New Size(580, 360)
-            Me.MinimumSize = New Size(520, 340)
             Me.StartPosition = FormStartPosition.CenterParent
             Me.FormBorderStyle = FormBorderStyle.FixedDialog
             Me.MaximizeBox = False
             Me.MinimizeBox = False
             Me.BackColor = CivicCalmTheme.ColorCanvas
             Me.Font = CivicCalmTheme.FontBody
+            Me.Padding = New Padding(12)
 
             Dim pnlCard As New Panel With {
                 .Dock = DockStyle.Fill,
                 .BackColor = CivicCalmTheme.ColorSurface,
-                .Padding = New Padding(18),
-                .Margin = New Padding(12)
+                .Padding = New Padding(18)
             }
+            AddHandler pnlCard.Paint, Sub(s, e)
+                                          ControlPaint.DrawBorder(e.Graphics, pnlCard.ClientRectangle, CivicCalmTheme.ColorBorder, ButtonBorderStyle.Solid)
+                                      End Sub
 
             Dim tbl As New TableLayoutPanel With {
                 .Dock = DockStyle.Fill,
@@ -118,6 +119,7 @@ Namespace BTA_OSG
                 .BorderStyle = BorderStyle.FixedSingle,
                 .Text = If(currentValue, "").Trim(),
                 .PlaceholderText = "https://drive.google.com/... or C:\...\scan.pdf",
+                .Margin = New Padding(0, 0, 20, 0),
                 .TabIndex = 3
             }
             tbl.SetColumnSpan(txtPathOrUrl, 2)
@@ -150,6 +152,7 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontMicrocopy,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .AutoSize = True,
+                .MaximumSize = New Size(500, 0),
                 .Margin = New Padding(18, 4, 0, 0)
             }
             pnlOptions.Controls.AddRange(New Control() {chkUploadPortal, lblPortalNote})
@@ -186,6 +189,13 @@ Namespace BTA_OSG
             pnlCard.Controls.Add(tbl)
             Me.Controls.Add(pnlCard)
             UiBuffering.EnableDeep(Me)
+
+            Const targetClientWidth As Integer = 580
+            Me.ClientSize = New Size(targetClientWidth, 340)
+            Dim preferredTbl = tbl.GetPreferredSize(New Size(targetClientWidth - 60, 0))
+            Dim targetClientHeight = Math.Max(340, preferredTbl.Height + 64)
+            Me.ClientSize = New Size(targetClientWidth, targetClientHeight)
+            Me.MinimumSize = Me.Size
 
             Me.AcceptButton = btnSave
             Me.CancelButton = btnCancel
@@ -225,6 +235,10 @@ Namespace BTA_OSG
                 Dim stageErr As String = ""
                 If AppStartup.PdfService IsNot Nothing AndAlso AppStartup.PdfService.StageScan(ofd.FileName, staged, stageErr) Then
                     txtPathOrUrl.Text = staged
+                    Dim scansFolder = If(AppSettings.Instance.PdfLinkSettings IsNot Nothing, AppSettings.Instance.PdfLinkSettings.ScansFolder, "")
+                    If Not String.IsNullOrWhiteSpace(scansFolder) AndAlso Not String.Equals(staged, ofd.FileName, StringComparison.OrdinalIgnoreCase) Then
+                        LoadScansFolderItems(scansFolder)
+                    End If
                 Else
                     txtPathOrUrl.Text = ofd.FileName
                     If Not String.IsNullOrEmpty(stageErr) Then

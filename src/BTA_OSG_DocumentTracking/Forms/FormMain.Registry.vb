@@ -136,7 +136,7 @@ Namespace BTA_OSG
                                     .Margin = New Padding(0, 6, 8, 0)
                                 }
                                 ctrl.Dock = DockStyle.Fill
-                                ctrl.Margin = New Padding(0, 0, 8, 8)
+                                ctrl.Margin = New Padding(0, 0, If(TypeOf ctrl Is TextBox OrElse TypeOf ctrl Is DateTimePicker, 20, 8), 8)
                                 pnlFormFlow.Controls.Add(lbl, colsUsed, openLabel)
                                 pnlFormFlow.SetColumnSpan(lbl, span)
                                 pnlFormFlow.Controls.Add(ctrl, colsUsed, openLabel + 1)
@@ -360,9 +360,9 @@ Namespace BTA_OSG
                     ' Staging copies the scan into the office's Drive sync folder so Google
                     ' Drive uploads it in the background and every desk previews the same
                     ' stored path. With no folder configured the picked path is stored as is.
-                    Dim staged As String = ""
+                    Dim staged As String = ofd.FileName
                     Dim stageErr As String = ""
-                    If AppStartup.PdfService.StageScan(ofd.FileName, staged, stageErr) Then
+                    If AppStartup.PdfService IsNot Nothing AndAlso AppStartup.PdfService.StageScan(ofd.FileName, staged, stageErr) Then
                         txtGDrive.Text = staged
                         lblStatusMessage.Text = If(staged <> ofd.FileName,
                             "Scan filed into the Drive scans folder; Google Drive will upload it in the background.",
@@ -411,7 +411,7 @@ Namespace BTA_OSG
             End If
 
             Dim errUrlMsg As String = ""
-            If Not String.IsNullOrWhiteSpace(txtGDrive.Text) AndAlso txtGDrive.Text.StartsWith("http", StringComparison.OrdinalIgnoreCase) Then
+            If Not String.IsNullOrWhiteSpace(txtGDrive.Text) Then
                 If Not EmbeddedDB.ValidateGDriveURL(txtGDrive.Text, errUrlMsg) Then
                     epValidation.SetError(txtGDrive, errUrlMsg)
                     lblStatusMessage.Text = "Invalid Soft Copy URL: " & errUrlMsg

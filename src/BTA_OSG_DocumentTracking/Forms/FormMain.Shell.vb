@@ -349,10 +349,10 @@ Namespace BTA_OSG
         Private Function IsPrivilegedForNav(navName As String) As Boolean
             Dim role = If(CurrentUser IsNot Nothing AndAlso CurrentUser.Table.Columns.Contains("Role") AndAlso Not IsDBNull(CurrentUser("Role")), CurrentUser("Role").ToString(), "")
             If navName = "User & RFID Admin" Then
-                Return role = "System Administrator" OrElse role = "SYSADMIN" OrElse role = "Secretary-General" OrElse role = "SG"
+                Return RbacPolicy.IsAdminRole(role)
             End If
             If navName = "Audit Trail" Then
-                Return role = "System Administrator" OrElse role = "SYSADMIN" OrElse role = "Secretary-General" OrElse role = "SG" OrElse role = "OSG Chief" OrElse role = "OSG_CHIEF"
+                Return RbacPolicy.IsAdminRole(role) OrElse role = "OSG Chief" OrElse role = RbacPolicy.ROLE_OSG_CHIEF
             End If
             Return True
         End Function
@@ -433,12 +433,16 @@ Namespace BTA_OSG
             If navButtons Is Nothing OrElse navButtons.Count < 8 Then Return
             navButtons(1).Visible = AppSettings.Instance.AnalyticsEnabled
             navButtons(7).Visible = AppSettings.Instance.PortalSettings.PortalEnabled
+            If tmrSqlSync IsNot Nothing Then
+                tmrSqlSync.Interval = AppSettings.Instance.DatabaseSettings.EffectiveSyncIntervalSeconds() * 1000 + _sqlSyncJitterMs
+            End If
             If AppSettings.Instance.PortalSettings.PortalEnabled Then
+                Dim pollMs = Math.Max(10, AppSettings.Instance.PortalSettings.PollIntervalSeconds) * 1000
                 If tmrPortalPoll Is Nothing Then
-                    Dim pollSec = Math.Max(10, AppSettings.Instance.PortalSettings.PollIntervalSeconds)
-                    tmrPortalPoll = New Timer With {.Interval = pollSec * 1000, .Enabled = True}
+                    tmrPortalPoll = New Timer With {.Interval = pollMs, .Enabled = True}
                     AddHandler tmrPortalPoll.Tick, Sub() OnPortalPollTick()
                 Else
+                    tmrPortalPoll.Interval = pollMs
                     tmrPortalPoll.Enabled = True
                 End If
             ElseIf tmrPortalPoll IsNot Nothing Then

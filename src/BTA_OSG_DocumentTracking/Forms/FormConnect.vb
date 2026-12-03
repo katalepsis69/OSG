@@ -41,6 +41,10 @@ Namespace BTA_OSG
         Private _startedAnalytics As Boolean = True
         Private _startedSyncInterval As Integer = 0
 
+        Private Const TargetClientWidth As Integer = 680
+
+        Private pnlRoot As TableLayoutPanel
+        Private pnlFooter As FlowLayoutPanel
         Private lblStatus As Label
         Private txtPassword As TextBox
         Private btnConnect As Button
@@ -51,6 +55,7 @@ Namespace BTA_OSG
         Private txtServer As TextBox
         Private txtPort As TextBox
         Private txtScansFolder As TextBox
+        Private btnBrowseScans As Button
         Private txtBrevoApiKey As TextBox
         Private txtBrevoSenderEmail As TextBox
         Private txtBrevoSenderName As TextBox
@@ -123,7 +128,7 @@ Namespace BTA_OSG
             End If
 
             Dim role = user("Role").ToString()
-            If role <> "System Administrator" AndAlso role <> "SYSADMIN" Then
+            If Not RbacPolicy.IsAdminRole(role) Then
                 If Program.IsDatabaseConnected AndAlso AppStartup.UserRepo IsNot Nothing AndAlso userId > 0 Then
                     Try
                         AppStartup.UserRepo.RecordFailedAttempt(maskedUid, userId, "Station setup non-admin role", AppSettings.Instance.RfidSettings.LockoutThreshold)
@@ -131,12 +136,26 @@ Namespace BTA_OSG
                     End Try
                 End If
                 EmbeddedDB.LogAudit(user("FullName").ToString(), "Denied station setup change (role: " & role & ")", userId:=userId, actionType:="SETUP_DENIED")
-                Return (False, "Access Denied", "Only a System Administrator may change station configuration.", MessageBoxIcon.Warning)
+                Return (False, "Access Denied", "Only the Secretary-General (or System Administrator) may change station configuration.", MessageBoxIcon.Warning)
             End If
 
             EmbeddedDB.LogAudit(user("FullName").ToString(), "Authorized station setup change", userId:=userId, actionType:="SETUP_AUTHORIZED")
             Return (True, "Authorized", "", MessageBoxIcon.Information)
         End Function
+
+        Private Function Dpi(v As Single) As Single
+            Return v * DeviceDpi / 96.0F
+        End Function
+
+        Private Sub SyncFormSize()
+            If pnlRoot Is Nothing OrElse pnlFooter Is Nothing Then Return
+            Dim targetW = CInt(Dpi(TargetClientWidth))
+            Me.ClientSize = New Size(targetW, CInt(Dpi(350.0F)))
+            pnlRoot.PerformLayout()
+            Dim pref = pnlRoot.GetPreferredSize(New Size(targetW, 0))
+            Dim footerH = pnlFooter.GetPreferredSize(New Size(targetW, 0)).Height
+            Me.ClientSize = New Size(targetW, Math.Max(CInt(Dpi(340.0F)), pref.Height + footerH + 8))
+        End Sub
 
         Private Sub InitializeForm()
             AppAssets.ApplyFormIcon(Me)
@@ -147,16 +166,12 @@ Namespace BTA_OSG
             Me.MinimizeBox = False
             Me.BackColor = CivicCalmTheme.ColorCanvas
             Me.Font = CivicCalmTheme.FontBody
-            ' Fixed client size switched between two measured heights: AutoSize on a form
-            ' with nested percent-column tables under-reports the preferred width and
-            ' clipped the right column off the password, port, and bridge rows, so the
-            ' wizard's proven 620 is pinned and the options panel just swaps the height.
-            Me.ClientSize = New Size(620, 350)
+            Me.ClientSize = New Size(CInt(Dpi(TargetClientWidth)), CInt(Dpi(350.0F)))
 
-            Dim pnlRoot As New TableLayoutPanel With {
+            pnlRoot = New TableLayoutPanel With {
                 .Dock = DockStyle.Fill,
                 .ColumnCount = 1,
-                .Padding = New Padding(20)
+                .Padding = New Padding(20, 18, 20, 8)
             }
             For i As Integer = 0 To 5
                 pnlRoot.RowStyles.Add(New RowStyle(SizeType.AutoSize))
@@ -171,7 +186,7 @@ Namespace BTA_OSG
                 .AutoSize = True,
                 .ColumnCount = 2
             }
-            pnlHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 58.0F))
+            pnlHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, Dpi(58.0F)))
             pnlHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
             Dim picLogo = AppAssets.CreateLogoPictureBox(48)
             picLogo.Anchor = AnchorStyles.Left
@@ -208,7 +223,7 @@ Namespace BTA_OSG
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .AutoSize = False,
                 .Dock = DockStyle.Fill,
-                .Height = 44,
+                .Height = CInt(Dpi(44.0F)),
                 .Margin = New Padding(0, 10, 0, 0)
             }
 
@@ -220,14 +235,14 @@ Namespace BTA_OSG
                 .ColumnCount = 2,
                 .Padding = New Padding(0, 8, 0, 0)
             }
-            pnlPassword.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 32.0F))
-            pnlPassword.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 68.0F))
+            pnlPassword.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, Dpi(198.0F)))
+            pnlPassword.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
             Dim lblPassword As New Label With {
                 .Text = "Shared password:",
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .ForeColor = CivicCalmTheme.ColorInk,
-                .Dock = DockStyle.Fill,
-                .TextAlign = ContentAlignment.MiddleLeft,
+                .AutoSize = True,
+                .Anchor = AnchorStyles.Left,
                 .Margin = New Padding(0, 2, 8, 2)
             }
             txtPassword = New TextBox With {
@@ -295,7 +310,7 @@ Namespace BTA_OSG
             pnlLinks.Controls.Add(lnkDemo)
 
             ' Section 6: Collapsed options. The rare paths live here: a typed address,
-            ' the RFID reader kind, and the thesis-only portal intake.
+            ' the scans sync folder, and the portal intake settings.
             pnlAdvanced = New Panel With {
                 .Dock = DockStyle.Top,
                 .AutoSize = True,
@@ -305,16 +320,20 @@ Namespace BTA_OSG
                 .Padding = New Padding(14),
                 .Margin = New Padding(0, 12, 0, 0)
             }
+            AddHandler pnlAdvanced.Resize, Sub() pnlAdvanced.Invalidate()
+            AddHandler pnlAdvanced.Paint, Sub(s, e)
+                                              ControlPaint.DrawBorder(e.Graphics, pnlAdvanced.ClientRectangle, CivicCalmTheme.ColorBorder, ButtonBorderStyle.Solid)
+                                          End Sub
             BuildAdvancedFields()
 
             ' Section 7: Footer, docked to the bottom of the form rather than living in
             ' the content table, so it stays put at both heights.
-            Dim pnlFooter As New FlowLayoutPanel With {
+            pnlFooter = New FlowLayoutPanel With {
                 .Dock = DockStyle.Bottom,
                 .AutoSize = True,
                 .FlowDirection = FlowDirection.RightToLeft,
                 .WrapContents = False,
-                .Padding = New Padding(0, 12, 0, 6)
+                .Padding = New Padding(20, 8, 20, 12)
             }
             btnClose = CivicCalmTheme.CreateIconButton("C&lose", "x", 14, tabIndex:=30)
             AddHandler btnClose.Click, Sub()
@@ -338,12 +357,12 @@ Namespace BTA_OSG
             Me.AcceptButton = btnConnect
             Me.CancelButton = btnClose
             Me.ActiveControl = txtPassword
+            SyncFormSize()
         End Sub
 
         Private Sub BuildAdvancedFields()
-            ' Field rows live in a percent-column table rather than at fixed points: at
-            ' 125% or 150% display scaling the AutoSize labels grow, and fixed
-            ' x-coordinates would let them collide with the inputs (DESIGN.md 2.2).
+            ' Field rows live in a table with AutoSize labels and a consistent label column
+            ' so captions never clip at 100%, 125%, or 150% DPI scaling.
             Dim tbl As New TableLayoutPanel With {
                 .Dock = DockStyle.Top,
                 .AutoSize = True,
@@ -351,19 +370,19 @@ Namespace BTA_OSG
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .ColumnCount = 4
             }
-            tbl.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 26.0F))
-            tbl.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 42.0F))
-            tbl.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 12.0F))
-            tbl.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 20.0F))
+            tbl.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, Dpi(190.0F)))
+            tbl.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 62.0F))
+            tbl.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+            tbl.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 38.0F))
 
             Dim FieldLabel = Function(text As String, font As Font, color As Color) As Label
                                  Return New Label With {
                                      .Text = text,
                                      .Font = font,
                                      .ForeColor = color,
-                                     .Dock = DockStyle.Fill,
-                                     .TextAlign = ContentAlignment.MiddleLeft,
-                                     .Margin = New Padding(0, 2, 8, 2)
+                                     .AutoSize = True,
+                                     .Anchor = AnchorStyles.Left,
+                                     .Margin = New Padding(0, 4, 10, 4)
                                  }
                              End Function
 
@@ -372,7 +391,7 @@ Namespace BTA_OSG
                                    .Text = text,
                                    .TabIndex = tabIndex,
                                    .Dock = DockStyle.Fill,
-                                   .Margin = New Padding(0, 2, 8, 2),
+                                   .Margin = New Padding(0, 3, 0, 3),
                                    .BackColor = CivicCalmTheme.ColorSurface,
                                    .ForeColor = CivicCalmTheme.ColorInk,
                                    .BorderStyle = BorderStyle.FixedSingle
@@ -386,13 +405,14 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontSectionHeader,
                 .ForeColor = CivicCalmTheme.ColorPrimary,
                 .AutoSize = True,
-                .Margin = New Padding(0, 2, 0, 8)
+                .Margin = New Padding(0, 0, 0, 8)
             }
             tbl.Controls.Add(lblAdvancedTitle, 0, r)
             tbl.SetColumnSpan(lblAdvancedTitle, 4)
             r += 1
 
             txtServer = NewInput("", 10)
+            txtServer.Margin = New Padding(0, 3, 12, 3)
             txtPort = NewInput("1433", 11)
             tbl.Controls.Add(FieldLabel("Server Address:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
             tbl.Controls.Add(txtServer, 1, r)
@@ -407,7 +427,7 @@ Namespace BTA_OSG
                 .Dock = DockStyle.Fill,
                 .AutoSize = True,
                 .AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                .Margin = New Padding(0, 6, 0, 4),
+                .Margin = New Padding(0, 6, 0, 6),
                 .BackColor = Color.Transparent
             }
             chkPortal = New CheckBox With {
@@ -415,7 +435,7 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .ForeColor = CivicCalmTheme.ColorInk,
                 .AutoSize = True,
-                .Margin = New Padding(0, 4, 18, 0),
+                .Margin = New Padding(0, 4, 20, 0),
                 .TabIndex = 14
             }
             chkAnalytics = New CheckBox With {
@@ -436,29 +456,77 @@ Namespace BTA_OSG
             ' Where this PC's Google Drive keeps office scans: an attached scan is copied
             ' here so Drive for Desktop uploads it and every synced desk previews the same
             ' path. Empty keeps attachments as plain picked paths.
+            Dim pnlScansPicker As New TableLayoutPanel With {
+                .Dock = DockStyle.Fill,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .ColumnCount = 2,
+                .Margin = New Padding(0)
+            }
+            pnlScansPicker.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+            pnlScansPicker.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
             txtScansFolder = NewInput("", 16)
+            txtScansFolder.PlaceholderText = "e.g. G:\My Drive\OSG Scans"
+            txtScansFolder.Margin = New Padding(0, 3, 6, 3)
+            btnBrowseScans = CivicCalmTheme.CreateIconButton("&Browse...", "folder-open", 14, minHeight:=26, margin:=New Padding(0, 2, 0, 2), tabIndex:=17)
+            btnBrowseScans.Padding = New Padding(6, 0, 8, 0)
+            AddHandler btnBrowseScans.Click, AddressOf OnBrowseScansFolder
+            pnlScansPicker.Controls.Add(txtScansFolder, 0, 0)
+            pnlScansPicker.Controls.Add(btnBrowseScans, 1, 0)
+
             tbl.Controls.Add(FieldLabel("Scans folder (Google Drive):", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
-            tbl.Controls.Add(txtScansFolder, 1, r)
-            tbl.SetColumnSpan(txtScansFolder, 3)
+            tbl.Controls.Add(pnlScansPicker, 1, r)
+            tbl.SetColumnSpan(pnlScansPicker, 3)
             r += 1
 
-            txtBrevoApiKey = NewInput("", 17)
+            Dim lblScansHint As New Label With {
+                .Text = "Copies picked PDFs to this local Google Drive sync folder (does not generate a drive.google.com link).",
+                .Font = CivicCalmTheme.FontMicrocopy,
+                .ForeColor = CivicCalmTheme.ColorInkMuted,
+                .AutoSize = True,
+                .MaximumSize = New Size(CInt(Dpi(410.0F)), 0),
+                .Margin = New Padding(0, 0, 0, 6)
+            }
+            tbl.Controls.Add(lblScansHint, 1, r)
+            tbl.SetColumnSpan(lblScansHint, 3)
+            r += 1
+
+            txtBrevoApiKey = NewInput("", 18)
             txtBrevoApiKey.PlaceholderText = "xkeysib-..."
             tbl.Controls.Add(FieldLabel("Portal Brevo API key:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
             tbl.Controls.Add(txtBrevoApiKey, 1, r)
             tbl.SetColumnSpan(txtBrevoApiKey, 3)
             r += 1
 
-            txtBrevoSenderEmail = NewInput("", 18)
-            txtBrevoSenderName = NewInput("BTA OSG Records Section", 19)
+            txtBrevoSenderEmail = NewInput("", 19)
+            txtBrevoSenderEmail.PlaceholderText = "records@example.gov.ph"
             tbl.Controls.Add(FieldLabel("Portal sender email:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
             tbl.Controls.Add(txtBrevoSenderEmail, 1, r)
-            tbl.Controls.Add(FieldLabel("Name:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 2, r)
-            tbl.Controls.Add(txtBrevoSenderName, 3, r)
+            tbl.SetColumnSpan(txtBrevoSenderEmail, 3)
+            r += 1
+
+            txtBrevoSenderName = NewInput("BTA OSG Records Section", 20)
+            tbl.Controls.Add(FieldLabel("Portal sender name:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
+            tbl.Controls.Add(txtBrevoSenderName, 1, r)
+            tbl.SetColumnSpan(txtBrevoSenderName, 3)
 
             AddHandler chkPortal.CheckedChanged, Sub() UpdatePortalEmailFieldState()
 
             pnlAdvanced.Controls.Add(tbl)
+        End Sub
+
+        Private Sub OnBrowseScansFolder(sender As Object, e As EventArgs)
+            Using fbd As New FolderBrowserDialog()
+                fbd.Description = "Select local Google Drive for Desktop sync folder for scanned PDFs"
+                fbd.UseDescriptionForTitle = True
+                Dim current = txtScansFolder.Text.Trim()
+                If Not String.IsNullOrWhiteSpace(current) AndAlso System.IO.Directory.Exists(current) Then
+                    fbd.InitialDirectory = current
+                End If
+                If fbd.ShowDialog(Me) = DialogResult.OK AndAlso Not String.IsNullOrWhiteSpace(fbd.SelectedPath) Then
+                    txtScansFolder.Text = fbd.SelectedPath
+                End If
+            End Using
         End Sub
 
         Private Sub LoadCurrentSettings()
@@ -515,6 +583,7 @@ Namespace BTA_OSG
                 SetStatus("This station was connected to " & If(txtServer.Text.Length > 0, txtServer.Text, "a saved server") & ". Leave the password blank to keep the saved sign-in.", CivicCalmTheme.ColorInkMuted)
             Else
                 _switchingFromDemo = True
+                If lnkDemo IsNot Nothing Then lnkDemo.Text = "Save settings in demo mode"
                 SetStatus("This station is running in demo mode. Type the shared office password and press Connect to switch it to the office server.", CivicCalmTheme.ColorInkMuted)
             End If
         End Sub
@@ -539,12 +608,10 @@ Namespace BTA_OSG
             _advancedVisible = Not _advancedVisible
             pnlAdvanced.Visible = _advancedVisible
             lnkOptions.Text = If(_advancedVisible, "Hide server address and other settings", "Server address and other settings")
-            If _advancedVisible AndAlso IsLocalServerAddress(txtServer.Text) Then
+            If _advancedVisible AndAlso IsLocalServerAddress(txtServer.Text) AndAlso SqlInstanceDiscovery.HasLocalSqlServer() Then
                 btnPrepare.Visible = True
             End If
-            ' Two measured heights: the collapsed dialog stays compact and the options
-            ' panel gets its own room instead of AutoSize guesswork.
-            Me.ClientSize = New Size(620, If(_advancedVisible, 585, 350))
+            SyncFormSize()
         End Sub
 
         ''' <summary>
@@ -612,13 +679,15 @@ Namespace BTA_OSG
             Dim result As ConnectResult
             Try
                 result = Await Task.Run(Function() ProbeTargets(typedServer, txtPort.Text, credentials.User, credentials.Password))
+                If Me.IsDisposed OrElse Me.Disposing Then Return
             Catch ex As Exception
+                If Me.IsDisposed OrElse Me.Disposing Then Return
                 SetStatus("The search did not finish (" & ex.GetType().Name & "). Enter the server address below and try again.", CivicCalmTheme.ColorDanger)
                 Return
             Finally
                 ' Without this the dialog keeps every control but Close disabled and reads as
                 ' frozen, which is what an operator meets if the scan throws.
-                SetBusy(False)
+                If Not Me.IsDisposed AndAlso Not Me.Disposing Then SetBusy(False)
             End Try
 
             Select Case result.Outcome
@@ -803,7 +872,10 @@ Namespace BTA_OSG
             Dim senderName = If(txtBrevoSenderName IsNot Nothing, txtBrevoSenderName.Text.Trim(), "")
             s.PortalSettings.BrevoSenderName = If(senderName.Length > 0, senderName, "BTA OSG Records Section")
             If portalEnabled Then
-                s.PortalSettings.BaseUrl = LocalPortalBaseUrl
+                If String.IsNullOrWhiteSpace(s.PortalSettings.BaseUrl) OrElse
+                   s.PortalSettings.BaseUrl.Equals("https://portal.bta-osg.gov.ph", StringComparison.OrdinalIgnoreCase) Then
+                    s.PortalSettings.BaseUrl = LocalPortalBaseUrl
+                End If
                 EnsurePortalBridgeKey(s)
             End If
             AppSettings.Save(s)
@@ -863,18 +935,187 @@ Namespace BTA_OSG
         End Sub
 
         Private Sub OnDemoLink(sender As Object, e As LinkLabelLinkClickedEventArgs)
-            If AppSettings.Instance.IsConfigured Then
+            Dim s = AppSettings.Instance
+            Dim wasConfigured = s.IsConfigured
+            Dim alreadyDemo = wasConfigured AndAlso Not s.DatabaseSettings.UseSqlServer
+            If wasConfigured AndAlso Not alreadyDemo Then
                 If MessageBox.Show("Switch this station to demo mode? It will stop using the office server until you connect again.",
                                    "Run Demo Mode", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
             End If
-            Dim s = AppSettings.Instance
-            Dim wasConfigured = s.IsConfigured
             s.DatabaseSettings.UseSqlServer = False
-            ApplyPortalFormFieldsAndSave(s, If(wasConfigured, chkPortal.Checked, True))
+            ApplyPortalFormFieldsAndSave(s, If(wasConfigured OrElse _advancedVisible, chkPortal.Checked, True))
             ShowSavedMessage("")
             Me.DialogResult = DialogResult.OK
             Me.Close()
         End Sub
+
+        Friend Shared Function ResolvePrepareTargetServer(probeServer As String, typedServer As String) As String
+            If Not String.IsNullOrWhiteSpace(probeServer) Then Return probeServer.Trim()
+            If Not String.IsNullOrWhiteSpace(typedServer) Then Return typedServer.Trim()
+            Dim names = SqlInstanceDiscovery.LocalInstanceNames()
+            If names.Count > 0 Then
+                For Each n In names
+                    If n.Equals("MSSQLSERVER", StringComparison.OrdinalIgnoreCase) Then Return Environment.MachineName
+                Next
+                Return Environment.MachineName & "\" & names(0)
+            End If
+            Return Environment.MachineName
+        End Function
+
+        Friend Shared Function CreatePrepareConfirmationForm(targetServer As String) As Form
+            Dim dlg As New Form With {
+                .Text = "Set up this server",
+                .FormBorderStyle = FormBorderStyle.FixedDialog,
+                .StartPosition = FormStartPosition.CenterParent,
+                .MaximizeBox = False,
+                .MinimizeBox = False,
+                .ShowInTaskbar = False,
+                .BackColor = CivicCalmTheme.ColorCanvas,
+                .Font = CivicCalmTheme.FontBody
+            }
+            AppAssets.ApplyFormIcon(dlg)
+
+            Dim root As New TableLayoutPanel With {
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .ColumnCount = 1,
+                .Padding = New Padding(20, 18, 20, 16),
+                .BackColor = CivicCalmTheme.ColorCanvas
+            }
+            root.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+
+            Dim header As New TableLayoutPanel With {
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .ColumnCount = 2,
+                .BackColor = CivicCalmTheme.ColorCanvas,
+                .Margin = New Padding(0, 0, 0, 12)
+            }
+            header.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 52.0F))
+            header.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+
+            Dim pic = AppAssets.CreateLogoPictureBox(42)
+            pic.Anchor = AnchorStyles.Left Or AnchorStyles.Top
+            pic.Margin = New Padding(0, 2, 10, 0)
+
+            Dim headerText As New FlowLayoutPanel With {
+                .Dock = DockStyle.Fill,
+                .AutoSize = True,
+                .FlowDirection = FlowDirection.TopDown,
+                .WrapContents = False,
+                .Margin = New Padding(0)
+            }
+            headerText.Controls.Add(New Label With {
+                .Text = "Set up this computer as the office server?",
+                .Font = CivicCalmTheme.FontFormTitle,
+                .ForeColor = CivicCalmTheme.ColorPrimary,
+                .AutoSize = True,
+                .MaximumSize = New Size(430, 0),
+                .Margin = New Padding(0, 0, 0, 2)
+            })
+            headerText.Controls.Add(New Label With {
+                .Text = "Target SQL Server instance: " & targetServer,
+                .Font = CivicCalmTheme.FontFieldLabel,
+                .ForeColor = CivicCalmTheme.ColorInkMuted,
+                .AutoSize = True,
+                .MaximumSize = New Size(430, 0)
+            })
+            header.Controls.Add(pic, 0, 0)
+            header.Controls.Add(headerText, 1, 0)
+            root.Controls.Add(header, 0, 0)
+
+            Dim pnlCard As New Panel With {
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Padding = New Padding(16, 14, 16, 14),
+                .Margin = New Padding(0, 0, 0, 12)
+            }
+            AddHandler pnlCard.Paint, Sub(s, ev)
+                                          ControlPaint.DrawBorder(ev.Graphics, pnlCard.ClientRectangle, CivicCalmTheme.ColorBorder, ButtonBorderStyle.Solid)
+                                      End Sub
+
+            Dim stepsFlow As New FlowLayoutPanel With {
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .FlowDirection = FlowDirection.TopDown,
+                .WrapContents = False,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .Margin = New Padding(0)
+            }
+            stepsFlow.Controls.Add(New Label With {
+                .Text = "Using your current Windows account, server setup will:",
+                .Font = CivicCalmTheme.FontFieldLabel,
+                .ForeColor = CivicCalmTheme.ColorInk,
+                .AutoSize = True,
+                .MaximumSize = New Size(460, 0),
+                .Margin = New Padding(0, 0, 0, 8)
+            })
+
+            Dim stepsText As String() = {
+                "1. Create the BTA_OSG_DB database and required tables (existing data is never dropped).",
+                "2. Create the shared workstation login (bta_app), or update its password to the one you typed.",
+                "3. Enable network connections on SQL Server for other office seats.",
+                "4. Restart the SQL Server service and open the required Windows Firewall ports.",
+                "5. Re-test the connection and connect this workstation."
+            }
+            For Each line In stepsText
+                stepsFlow.Controls.Add(New Label With {
+                    .Text = line,
+                    .Font = CivicCalmTheme.FontBody,
+                    .ForeColor = CivicCalmTheme.ColorInk,
+                    .AutoSize = True,
+                    .MaximumSize = New Size(460, 0),
+                    .Margin = New Padding(6, 0, 0, 6)
+                })
+            Next
+
+            stepsFlow.Controls.Add(New Label With {
+                .Text = "Step 4 requires Windows administrator approval; Windows will ask once.",
+                .Font = CivicCalmTheme.FontMicrocopy,
+                .ForeColor = CivicCalmTheme.ColorInkMuted,
+                .AutoSize = True,
+                .MaximumSize = New Size(460, 0),
+                .Margin = New Padding(0, 6, 0, 0)
+            })
+            pnlCard.Controls.Add(stepsFlow)
+            root.Controls.Add(pnlCard, 0, 1)
+
+            Dim flwActions As New FlowLayoutPanel With {
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .FlowDirection = FlowDirection.RightToLeft,
+                .WrapContents = False,
+                .Margin = New Padding(0)
+            }
+            Dim btnCancel = CivicCalmTheme.CreateIconButton("&Cancel", "x", margin:=New Padding(0), tabIndex:=1)
+            AddHandler btnCancel.Click, Sub()
+                                            dlg.DialogResult = DialogResult.Cancel
+                                            dlg.Close()
+                                        End Sub
+            Dim btnContinue = CivicCalmTheme.CreateIconButton("C&ontinue Setup", "check", backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(8, 0, 0, 0), tabIndex:=0)
+            AddHandler btnContinue.Click, Sub()
+                                              dlg.DialogResult = DialogResult.OK
+                                              dlg.Close()
+                                          End Sub
+            flwActions.Controls.Add(btnCancel)
+            flwActions.Controls.Add(btnContinue)
+            root.Controls.Add(flwActions, 0, 2)
+
+            dlg.Controls.Add(root)
+            dlg.CancelButton = btnCancel
+            dlg.AcceptButton = btnContinue
+            dlg.ActiveControl = btnCancel
+
+            Const dialogWidth As Integer = 540
+            Dim pref = root.GetPreferredSize(New Size(dialogWidth, 0))
+            dlg.ClientSize = New Size(dialogWidth, Math.Max(310, pref.Height + 6))
+            dlg.MinimumSize = dlg.Size
+            Return dlg
+        End Function
 
         Private Async Sub OnPrepareServer(sender As Object, e As EventArgs)
             Dim credentials = EffectiveCredentials()
@@ -883,21 +1124,13 @@ Namespace BTA_OSG
                 txtPassword.Focus()
                 Return
             End If
-            Dim confirmText =
-                "Set up this computer as the office server?" & vbCrLf & vbCrLf &
-                "With the current Windows account it will:" & vbCrLf &
-                "1. Create the OSG document database and its tables. Existing data is never dropped." & vbCrLf &
-                "2. Create the shared office sign-in the seats use (bta_app), or reset its password to the one you typed." & vbCrLf &
-                "3. Allow other computers on the network to reach SQL Server." & vbCrLf &
-                "4. Restart the SQL Server service and open the two network ports in Windows Firewall." & vbCrLf &
-                "5. Test the connection again." & vbCrLf & vbCrLf &
-                "Step 4 needs administrator permission; Windows will ask once. Continue?"
-            If MessageBox.Show(confirmText, "Set up this server", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
+            Dim targetServer = ResolvePrepareTargetServer(_probeServer, txtServer.Text)
+            Using confirmDlg = CreatePrepareConfirmationForm(targetServer)
+                If confirmDlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            End Using
 
             SetBusy(True)
-            SetStatus("Setting up the server: database, schema, login, and network settings...", CivicCalmTheme.ColorInfo)
-            ' The prepare target is the local candidate discovery answered with, or the typed server
-            Dim targetServer = If(String.IsNullOrWhiteSpace(_probeServer), If(txtServer.Text.Trim().Length > 0, txtServer.Text.Trim(), Environment.MachineName), _probeServer)
+            SetStatus("Setting up the server (" & targetServer & "): database, schema, login, and network settings...", CivicCalmTheme.ColorInfo)
             Dim adminConnStr = BuildAdminConnectionString(targetServer, txtPort.Text.Trim())
             Dim prepError As String = ""
             Await Task.Run(Sub()
@@ -909,6 +1142,7 @@ Namespace BTA_OSG
                                    prepError = ex.Message
                                End Try
                            End Sub)
+            If Me.IsDisposed OrElse Me.Disposing Then Return
             If prepError.Length > 0 Then
                 SetBusy(False)
                 SetStatus("Setup failed: " & prepError & " Run this on the server PC as a Windows administrator.", CivicCalmTheme.ColorDanger)
@@ -923,6 +1157,7 @@ Namespace BTA_OSG
             Catch ex As Exception
                 netError = ex.Message
             End Try
+            If Me.IsDisposed OrElse Me.Disposing Then Return
             If netCode <> 0 Then
                 SetBusy(False)
                 SetStatus("The database is ready, but the network steps did not finish" & If(netError.Length > 0, " (" & netError & ")", "") & ". See the deployment guide for the firewall and service steps, then connect again.", CivicCalmTheme.ColorWarning)
@@ -932,6 +1167,7 @@ Namespace BTA_OSG
             ' The SQL service has restarted; give the TCP listener a moment before the
             ' re-probe, whose 2s connect timeout is shorter than a cold service start.
             Await Task.Delay(3000)
+            If Me.IsDisposed OrElse Me.Disposing Then Return
             SetStatus("Setup finished. Re-testing the connection...", CivicCalmTheme.ColorInfo)
             _justPrepared = True
             Await RunConnectAsync()
@@ -949,6 +1185,7 @@ Namespace BTA_OSG
             txtPassword.Enabled = Not busy
             lnkDemo.Enabled = Not busy
             lnkOptions.Enabled = Not busy
+            If pnlAdvanced IsNot Nothing Then pnlAdvanced.Enabled = Not busy
         End Sub
     End Class
 End Namespace

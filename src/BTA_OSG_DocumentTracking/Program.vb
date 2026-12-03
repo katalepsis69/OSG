@@ -313,9 +313,10 @@ Namespace BTA_OSG
         Friend Shared Function AdministratorExists() As Boolean
             Try
                 If IsDatabaseConnected Then
-                    Return AppStartup.UserRepo.HasAnyUserWithRole(RbacPolicy.ROLE_SYSADMIN)
+                    Return AppStartup.UserRepo.HasAnyUserWithRole(RbacPolicy.ROLE_SG) OrElse
+                           AppStartup.UserRepo.HasAnyUserWithRole(RbacPolicy.ROLE_SYSADMIN)
                 End If
-                Return EmbeddedDB.DataSet.Tables("Users").Select("Role = 'System Administrator' OR Role = 'SYSADMIN'").Length > 0
+                Return EmbeddedDB.DataSet.Tables("Users").Select("Role = 'Secretary-General' OR Role = 'SG' OR Role = 'System Administrator' OR Role = 'SYSADMIN'").Length > 0
             Catch ex As Exception
                 Return True
             End Try

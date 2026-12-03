@@ -32,8 +32,14 @@ Namespace BTA_OSG
         <System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)>
         Public Property PickedOnScreen As Boolean = False
 
+        <System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)>
+        Public Property SettingsUpdated As Boolean = False
+
         Private lblScanStatus As Label
+        Private lblDemoAccount As Label
         Private cmbDemoAccount As ComboBox
+        Private tblCardText As TableLayoutPanel
+        Private lnkSetup As LinkLabel
         Private btnSignIn As Button
         Private btnCancel As Button
         Private pnlOuter As TableLayoutPanel
@@ -100,7 +106,7 @@ Namespace BTA_OSG
             picLoginLogo.Anchor = AnchorStyles.Left Or AnchorStyles.Top
             picLoginLogo.Margin = New Padding(0, 2, 12, 0)
 
-            Dim tblCardText As New TableLayoutPanel With {
+            tblCardText = New TableLayoutPanel With {
                 .Dock = DockStyle.Top,
                 .AutoSize = True,
                 .AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -122,9 +128,7 @@ Namespace BTA_OSG
             tblCardText.Controls.Add(lblIcon, 0, rowIdx)
             rowIdx += 1
 
-            _idleStatusText = If(_allowDemoPicker,
-                "Demo mode: scan your RFID badge on the reader or choose a staff account below.",
-                "Ready to sign in. Please tap your physical RFID smart card badge on the reader.")
+            _idleStatusText = GetIdleStatusText(_allowDemoPicker)
 
             lblScanStatus = New Label With {
                 .Text = _idleStatusText,
@@ -140,30 +144,7 @@ Namespace BTA_OSG
 
             ' Office SQL mode enforces physical RFID taps only; demo mode enables both card scanning and on-screen selection.
             If _allowDemoPicker Then
-                Dim lblDemoAccount As New Label With {
-                    .Text = "Demo account (tap or click to select):",
-                    .Font = CivicCalmTheme.FontFieldLabel,
-                    .ForeColor = CivicCalmTheme.ColorInk,
-                    .AutoSize = True,
-                    .Margin = New Padding(0, 10, 0, 4)
-                }
-                tblCardText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-                tblCardText.Controls.Add(lblDemoAccount, 0, rowIdx)
-                rowIdx += 1
-
-                cmbDemoAccount = New ComboBox With {
-                    .DropDownStyle = ComboBoxStyle.DropDownList,
-                    .Dock = DockStyle.Top,
-                    .Font = CivicCalmTheme.FontBody,
-                    .BackColor = CivicCalmTheme.ColorSurface,
-                    .ForeColor = CivicCalmTheme.ColorInk,
-                    .Margin = New Padding(0, 0, 0, 2),
-                    .TabIndex = 0
-                }
-                PopulateDemoAccounts()
-                AddHandler cmbDemoAccount.DropDownClosed, Sub() btnSignIn?.Focus()
-                tblCardText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-                tblCardText.Controls.Add(cmbDemoAccount, 0, rowIdx)
+                AddDemoPickerControls()
             End If
 
             tblCardContent.Controls.Add(picLoginLogo, 0, 0)
@@ -195,10 +176,8 @@ Namespace BTA_OSG
             pnlOuter.Controls.Add(pnlCard, 0, 0)
             pnlOuter.Controls.Add(flwActions, 0, 1)
 
-            Dim lnkSetup As New LinkLabel With {
-                .Text = If(AppSettings.Instance.IsConfigured AndAlso Not AppSettings.Instance.DatabaseSettings.UseSqlServer,
-                           "Connect to the Office Server (Station Setup)",
-                           "Station Setup & Connection Settings"),
+            lnkSetup = New LinkLabel With {
+                .Text = GetSetupLinkText(),
                 .UseMnemonic = False,
                 .Font = CivicCalmTheme.FontMicrocopy,
                 .LinkColor = CivicCalmTheme.ColorPrimary,
@@ -229,13 +208,84 @@ Namespace BTA_OSG
             Me.Controls.Add(pnlOuter)
 
             ' Size ClientSize to the preferred content height so buttons and footer never clip across DPI scales.
+            SyncFormSize()
+            Me.ActiveControl = btnSignIn
+        End Sub
+
+        Private Shared Function GetIdleStatusText(allowDemoPicker As Boolean) As String
+            Return If(allowDemoPicker,
+                "Demo mode: scan your RFID badge on the reader or choose a staff account below.",
+                "Ready to sign in. Please tap your physical RFID smart card badge on the reader.")
+        End Function
+
+        Private Shared Function GetSetupLinkText() As String
+            Return If(AppSettings.Instance.IsConfigured AndAlso Not AppSettings.Instance.DatabaseSettings.UseSqlServer,
+                "Connect to the Office Server (Station Setup)",
+                "Station Setup & Connection Settings")
+        End Function
+
+        Private Sub SyncFormSize()
+            If pnlOuter Is Nothing Then Return
             Const targetClientWidth As Integer = 520
-            Me.ClientSize = New Size(targetClientWidth, 280)
             Dim preferred = pnlOuter.GetPreferredSize(New Size(targetClientWidth, 0))
             Dim targetClientHeight = Math.Max(If(_allowDemoPicker, 290, 232), preferred.Height + 6)
+            Me.MinimumSize = Size.Empty
             Me.ClientSize = New Size(targetClientWidth, targetClientHeight)
             Me.MinimumSize = Me.Size
-            Me.ActiveControl = btnSignIn
+        End Sub
+
+        Private Sub AddDemoPickerControls()
+            If tblCardText Is Nothing OrElse cmbDemoAccount IsNot Nothing Then Return
+            lblDemoAccount = New Label With {
+                .Text = "Demo account (tap or click to select):",
+                .Font = CivicCalmTheme.FontFieldLabel,
+                .ForeColor = CivicCalmTheme.ColorInk,
+                .AutoSize = True,
+                .Margin = New Padding(0, 10, 0, 4)
+            }
+            Dim rowLabel = tblCardText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            tblCardText.Controls.Add(lblDemoAccount, 0, rowLabel)
+
+            cmbDemoAccount = New ComboBox With {
+                .DropDownStyle = ComboBoxStyle.DropDownList,
+                .Dock = DockStyle.Top,
+                .Font = CivicCalmTheme.FontBody,
+                .BackColor = CivicCalmTheme.ColorSurface,
+                .ForeColor = CivicCalmTheme.ColorInk,
+                .Margin = New Padding(0, 0, 0, 2),
+                .TabIndex = 0
+            }
+            PopulateDemoAccounts()
+            AddHandler cmbDemoAccount.DropDownClosed, Sub() btnSignIn?.Focus()
+            Dim rowCombo = tblCardText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            tblCardText.Controls.Add(cmbDemoAccount, 0, rowCombo)
+        End Sub
+
+        Private Sub RemoveDemoPickerControls()
+            If tblCardText Is Nothing Then Return
+            If cmbDemoAccount IsNot Nothing Then
+                tblCardText.Controls.Remove(cmbDemoAccount)
+                cmbDemoAccount.Dispose()
+                cmbDemoAccount = Nothing
+            End If
+            If lblDemoAccount IsNot Nothing Then
+                tblCardText.Controls.Remove(lblDemoAccount)
+                lblDemoAccount.Dispose()
+                lblDemoAccount = Nothing
+            End If
+        End Sub
+
+        Friend Sub SyncDemoPickerState(allowDemoPicker As Boolean)
+            _allowDemoPicker = allowDemoPicker
+            _idleStatusText = GetIdleStatusText(_allowDemoPicker)
+            If _allowDemoPicker Then
+                AddDemoPickerControls()
+                PopulateDemoAccounts()
+            Else
+                RemoveDemoPickerControls()
+            End If
+            If lnkSetup IsNot Nothing Then lnkSetup.Text = GetSetupLinkText()
+            SyncFormSize()
         End Sub
 
         Private Sub PopulateDemoAccounts()
@@ -317,7 +367,8 @@ Namespace BTA_OSG
             Using connect As New FormConnect()
                 If connect.ShowDialog(Me) = DialogResult.OK Then
                     Program.ApplyStationSetup()
-                    _allowDemoPicker = Not AppSettings.Instance.DatabaseSettings.UseSqlServer
+                    SettingsUpdated = True
+                    SyncDemoPickerState(Not AppSettings.Instance.DatabaseSettings.UseSqlServer)
                     lblScanStatus.Text = "Settings updated. Ready to sign in."
                     Return
                 End If

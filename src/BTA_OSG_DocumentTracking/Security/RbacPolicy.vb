@@ -40,5 +40,17 @@ Namespace BTA_OSG
         Public Const ROLE_FINANCE As String = "FINANCE"
         Public Const ROLE_TRAVEL As String = "TRAVEL"
         Public Const ROLE_ADMIN_STAFF As String = "ADMIN_STAFF"
+
+        ''' <summary>
+        ''' Secretary-General is the office head and primary station administrator; legacy
+        ''' SYSADMIN badges remain accepted so pre-existing databases stay operable.
+        ''' </summary>
+        Public Shared Function IsAdminRole(role As String) As Boolean
+            Dim r = If(role, "").Trim()
+            Return r.Equals("Secretary-General", StringComparison.OrdinalIgnoreCase) OrElse
+                   r.Equals(ROLE_SG, StringComparison.OrdinalIgnoreCase) OrElse
+                   r.Equals("System Administrator", StringComparison.OrdinalIgnoreCase) OrElse
+                   r.Equals(ROLE_SYSADMIN, StringComparison.OrdinalIgnoreCase)
+        End Function
     End Class
 End Namespace

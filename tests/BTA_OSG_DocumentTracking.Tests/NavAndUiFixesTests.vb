@@ -1367,53 +1367,172 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
-        Public Sub FormTunnelStatus_LayoutsCleanlyWithCopyButtonAndSafeDefaults()
-            Const url = "https://example-tunnel.trycloudflare.com"
-            Using dlgStarted As New FormTunnelStatus(url, FormTunnelStatus.TunnelContext.JustStarted)
-                dlgStarted.CreateControl()
-                Dim txt = FieldVal(Of TextBox)(dlgStarted, "txtUrl")
-                Dim pct = FieldVal(Of PictureBox)(dlgStarted, "pctQr")
-                Dim btnCopy = FieldVal(Of Button)(dlgStarted, "btnCopy")
-                Dim btnPrimary = FieldVal(Of Button)(dlgStarted, "btnPrimary")
-                Assert.AreEqual(url, txt.Text)
-                Assert.IsNotNull(pct.Image, "QR bitmap must render for valid tunnel URL.")
-                Assert.IsNotNull(btnCopy, "Copy Link button must exist.")
-                Assert.IsTrue(btnCopy.Text.Contains("Copy"), "Copy button must describe copy action.")
-                Assert.AreSame(btnPrimary, dlgStarted.AcceptButton, "JustStarted primary Open in Browser should be AcceptButton.")
+        Public Sub FormConnect_AdvancedSettings_NoLabelOrControlClippingAndRemoteHidesPrepare()
+            Using dlg As New FormConnect()
+                dlg.CreateControl()
+                Dim txtServer = FieldVal(Of TextBox)(dlg, "txtServer")
+                Dim btnPrepare = FieldVal(Of Button)(dlg, "btnPrepare")
+                Dim btnBrowseScans = FieldVal(Of Button)(dlg, "btnBrowseScans")
+                Dim btnClose = FieldVal(Of Button)(dlg, "btnClose")
+                Dim txtSenderName = FieldVal(Of TextBox)(dlg, "txtBrevoSenderName")
+                Dim pnlAdvanced = FieldVal(Of Panel)(dlg, "pnlAdvanced")
+
+                txtServer.Text = "192.168.10.25"
+                btnPrepare.Visible = False
+                InvokeMethod(dlg, "ToggleAdvanced")
+                dlg.PerformLayout()
+
+                Assert.IsTrue(IsSelfVisible(pnlAdvanced), "Advanced panel should be visible after toggle.")
+                Assert.IsFalse(IsSelfVisible(btnPrepare), "Remote server address must not surface local 'Set up this server' button.")
+                Assert.IsNotNull(btnBrowseScans, "Browse button for scans folder must exist.")
+                Assert.IsTrue(txtSenderName.Width >= 200, $"Sender Name textbox should have its own row width (>= 200px), got {txtSenderName.Width}.")
+                Assert.IsTrue(btnClose.Bottom <= dlg.ClientSize.Height, "Close button must fit inside ClientSize.Height.")
+
+                Dim scansLbl = FindAllControls(Of Label)(pnlAdvanced).FirstOrDefault(Function(l) l.Text.Contains("Scans folder"))
+                Assert.IsNotNull(scansLbl, "Scans folder label must exist.")
+                Assert.IsTrue(scansLbl.Width >= scansLbl.PreferredWidth - 2, $"Scans label '{scansLbl.Text}' must not clip (Width={scansLbl.Width}, Preferred={scansLbl.PreferredWidth}).")
             End Using
 
-            Using dlgRunning As New FormTunnelStatus(url, FormTunnelStatus.TunnelContext.AlreadyRunning)
-                dlgRunning.CreateControl()
-                Dim btnSecondary = FieldVal(Of Button)(dlgRunning, "btnSecondary")
-                Assert.AreSame(btnSecondary, dlgRunning.AcceptButton, "AlreadyRunning Keep Running must remain AcceptButton so stray Enter does not stop the tunnel.")
-                Assert.AreSame(btnSecondary, dlgRunning.CancelButton)
+            Assert.AreEqual("DBHOST\SQLEXPRESS", FormConnect.ResolvePrepareTargetServer("DBHOST\SQLEXPRESS", ""))
+            Assert.AreEqual("10.0.0.5", FormConnect.ResolvePrepareTargetServer("", "10.0.0.5"))
+
+            Using confirmDlg = FormConnect.CreatePrepareConfirmationForm("SERVER\SQLEXPRESS")
+                confirmDlg.CreateControl()
+                confirmDlg.PerformLayout()
+                Dim labels = FindAllControls(Of Label)(confirmDlg)
+                Assert.IsTrue(labels.Any(Function(l) l.Text.Contains("SERVER\SQLEXPRESS")), "Confirmation dialog must display target SQL Server instance.")
+                For Each btn In FindAllControls(Of Button)(confirmDlg)
+                    Assert.IsTrue(btn.Bottom <= confirmDlg.ClientSize.Height, $"Confirmation button {btn.Text} clipped past ClientSize.Height.")
+                Next
             End Using
         End Sub
 
         <TestMethod>
-        Public Sub PortalIntake_TunnelConnecting_ShowsBusyIndicatorAndPreservesStatusFromPollOverwrite()
+        Public Sub FormLogin_SyncDemoPickerState_TogglesBetweenSqlAndDemoCleanly()
+            Dim prevUseSql = AppSettings.Instance.DatabaseSettings.UseSqlServer
+            Try
+                AppSettings.Instance.DatabaseSettings.UseSqlServer = True
+                Using dlg As New FormLogin()
+                    dlg.CreateControl()
+                    Assert.AreEqual(0, FindAllControls(Of ComboBox)(dlg).Count, "SQL mode must start with 0 ComboBoxes.")
+
+                    dlg.SyncDemoPickerState(True)
+                    dlg.PerformLayout()
+                    Assert.AreEqual(1, FindAllControls(Of ComboBox)(dlg).Count, "Demo mode toggle must create demo account ComboBox.")
+
+                    For Each btn In FindAllControls(Of Button)(dlg)
+                        Assert.IsTrue(btn.Bottom <= dlg.ClientSize.Height, $"Button {btn.Text} clipped after toggling demo picker on.")
+                    Next
+
+                    dlg.SyncDemoPickerState(False)
+                    dlg.PerformLayout()
+                    Assert.AreEqual(0, FindAllControls(Of ComboBox)(dlg).Count, "Switching back to SQL mode must remove demo account ComboBox.")
+                End Using
+            Finally
+                AppSettings.Instance.DatabaseSettings.UseSqlServer = prevUseSql
+            End Try
+        End Sub
+
+        <TestMethod>
+        Public Sub FormMainRegistry_ValidateRegistrationInputs_RejectsInvalidNonHttpSoftCopyPath()
             Using main As New FormMain()
-                main.CreateControl()
-                InvokeMethod(main, "SetTunnelConnectingUiState", True, "Cloudflare: Launching tunnel...")
-                Dim lblStatus = FieldVal(Of Label)(main, "lblPortalStatus")
-                Dim prgBusy = FieldVal(Of ProgressBar)(main, "prgPortalBusy")
-                Dim btnTunnel = FieldVal(Of Button)(main, "btnStartTunnel")
+                EmbeddedDB.ResetTerminalLockout()
+                EmbeddedDB.AddUser("UIREGCHK1", "Registry Check Clerk", "Administrative Staff", "Records Section")
+                main.Size = New Size(1380, 850)
+                main.AuthenticateUser("UIREGCHK1", simulated:=True)
+                Assert.IsNotNull(main.CurrentUser, "Authenticated user must be set before ValidateRegistrationInputs.")
+                InvokeMethod(main, "SwitchNavView", 2)
+                Dim txtTitle = FieldVal(Of TextBox)(main, "txtTitle")
+                Dim txtGDrive = FieldVal(Of TextBox)(main, "txtGDrive")
+                Dim epValidation = FieldVal(Of ErrorProvider)(main, "epValidation")
 
-                Assert.IsNotNull(prgBusy, "Portal Intake toolbar must include a busy indicator for tunnel startup.")
-                Assert.IsTrue(prgBusy.Visible, "Busy indicator must be visible while tunnel is connecting.")
-                Assert.IsFalse(btnTunnel.Enabled)
-                Assert.AreEqual("Cloudflare: Launching tunnel...", lblStatus.Text)
+                txtTitle.Text = "Regression Test Resolution"
+                txtGDrive.Text = "C:\nonexistent\not-a-pdf.exe"
 
-                ' Simulate background poll tick finishing while tunnel is still connecting
-                InvokeMethod(main, "SwitchNavView", 7)
-                main.UpdatePortalIntakeBadgeAndQueue(New System.Collections.Generic.List(Of PortalSubmission)())
-                Assert.AreEqual("Cloudflare: Launching tunnel...", lblStatus.Text, "Background queue poll must not overwrite live tunnel connection status.")
+                Dim mi = main.GetType().GetMethod("ValidateRegistrationInputs", BindingFlags.NonPublic Or BindingFlags.Instance)
+                Assert.IsNotNull(mi, "ValidateRegistrationInputs must exist.")
+                Dim valid = CBool(mi.Invoke(main, Nothing))
 
-                InvokeMethod(main, "SetTunnelConnectingUiState", False, "Portal Bridge: Connected (0 pending)")
-                Assert.IsFalse(prgBusy.Visible)
-                Assert.IsTrue(btnTunnel.Enabled)
+                Assert.IsFalse(valid, "Non-existent non-PDF local path must fail ValidateRegistrationInputs.")
+                Assert.IsFalse(String.IsNullOrWhiteSpace(epValidation.GetError(txtGDrive)), "ErrorProvider must flag invalid soft-copy path.")
             End Using
         End Sub
+
+        <TestMethod>
+        Public Sub FormDialogs_DynamicSizingAndErrorMargins_PreventClipping()
+            Using prompt As New FormInputPrompt("Void Document",
+                "Line one explanation for voiding this document." & Environment.NewLine &
+                "Line two requires an explicit reason from an authorized officer." & Environment.NewLine &
+                "Line three confirms the audit record cannot be deleted.")
+                prompt.CreateControl()
+                Dim txtInput = FieldVal(Of TextBox)(prompt, "txtInput")
+                Dim btnSubmit = FieldVal(Of Button)(prompt, "btnSubmit")
+                Assert.IsTrue(txtInput.Height >= 80, $"Multi-line input height squished: {txtInput.Height}")
+                Assert.IsTrue(btnSubmit.Bottom <= prompt.ClientSize.Height, "Submit button clipped past dialog bottom.")
+            End Using
+
+            Using claim As New FormClaimAdmin()
+                claim.CreateControl()
+                Dim txtFullName = FieldVal(Of TextBox)(claim, "txtFullName")
+                Dim txtCardUid = FieldVal(Of TextBox)(claim, "txtCardUid")
+                Dim btnClaim = FieldVal(Of Button)(claim, "btnClaim")
+                Assert.IsTrue(txtFullName.Margin.Right >= 20, "txtFullName needs right margin for ErrorProvider icon.")
+                Assert.IsTrue(txtCardUid.Margin.Right >= 20, "txtCardUid needs right margin for ErrorProvider icon.")
+                Assert.IsTrue(btnClaim.Bottom <= claim.ClientSize.Height, "Claim button must fit inside ClientSize.Height.")
+            End Using
+
+            Using attach As New FormAttachSoftCopy("", "OSG-2026-0001")
+                attach.CreateControl()
+                Dim txtPath = FieldVal(Of TextBox)(attach, "txtPathOrUrl")
+                Dim btnSave = FieldVal(Of Button)(attach, "btnSave")
+                Assert.IsTrue(txtPath.Margin.Right >= 20, "txtPathOrUrl needs right margin for ErrorProvider icon.")
+                Assert.IsTrue(btnSave.Bottom <= attach.ClientSize.Height, "Save Attachment button must fit inside ClientSize.Height.")
+            End Using
+        End Sub
+
+        <TestMethod>
+        Public Sub FormMainAdmin_RoleDropdown_ContainsOnlySecretaryGeneralAndFiveSections()
+            Using main As New FormMain()
+                EmbeddedDB.ResetTerminalLockout()
+                EmbeddedDB.AddUser("SGADMIN01", "SG Admin", "Secretary-General", SectionNames.SGOffice)
+                EmbeddedDB.AddUser("RECHEAD02", "Records Head", SectionNames.Records, SectionNames.Records)
+                main.Size = New Size(1380, 850)
+
+                Dim viewAdmin = FieldVal(Of Panel)(main, "viewAdmin")
+                Dim combos = FindAllControls(Of ComboBox)(viewAdmin)
+                Assert.AreEqual(1, combos.Count, "Admin form must show only the role dropdown without a redundant section dropdown.")
+
+                Dim cmbRole = FieldVal(Of ComboBox)(main, "cmbNewUserRole")
+                Dim expected = New String() {
+                    "Secretary-General",
+                    SectionNames.Records,
+                    SectionNames.Secretariat,
+                    SectionNames.Legislative,
+                    SectionNames.Finance,
+                    SectionNames.Travel
+                }
+                CollectionAssert.AreEqual(expected, cmbRole.Items.Cast(Of Object)().Select(Function(x) x.ToString()).ToArray())
+
+                Dim miAdmin = GetType(FormMain).GetMethod("IsSystemAdminUser", BindingFlags.NonPublic Or BindingFlags.Instance)
+                Assert.IsNotNull(miAdmin)
+
+                main.AuthenticateUser("SGADMIN01", simulated:=True)
+                Assert.IsTrue(CBool(miAdmin.Invoke(main, Nothing)), "Secretary-General must have admin privileges.")
+
+                main.AuthenticateUser("RECHEAD02", simulated:=True)
+                Assert.IsFalse(CBool(miAdmin.Invoke(main, Nothing)), "Section heads must not have admin privileges.")
+            End Using
+        End Sub
+
+        Private Shared Function FindAllControls(Of T As Control)(parent As Control) As List(Of T)
+            Dim result As New List(Of T)()
+            For Each c As Control In parent.Controls
+                Dim typed = TryCast(c, T)
+                If typed IsNot Nothing Then result.Add(typed)
+                If c.HasChildren Then result.AddRange(FindAllControls(Of T)(c))
+            Next
+            Return result
+        End Function
 
         Private NotInheritable Class CollectingTraceListener
             Inherits System.Diagnostics.TraceListener

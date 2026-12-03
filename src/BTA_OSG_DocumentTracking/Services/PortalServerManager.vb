@@ -16,10 +16,7 @@ Namespace BTA_OSG
     ''' </summary>
     Public Class PortalServerManager
         Private Shared _phpProcess As Process = Nothing
-        Private Shared _cloudflaredProcess As Process = Nothing
         Private Shared _mysqlProcess As Process = Nothing
-        Private Shared _activeTunnelUrl As String = Nothing
-        Private Shared _lastTunnelError As String = Nothing
         Private Shared ReadOnly _syncLock As New Object()
         Private Shared _isHooked As Boolean = False
 
@@ -103,10 +100,6 @@ Namespace BTA_OSG
             Catch
             End Try
             Return "127.0.0.1:8085"
-        End Function
-
-        Friend Shared Function BuildTunnelTargetUrl() As String
-            Return "http://" & ResolveLoopbackHostAndPort()
         End Function
 
         Friend Shared Sub ApplyServerEnvironment(env As IDictionary(Of String, String), settings As PortalSettings, Optional localSecrets As IDictionary(Of String, String) = Nothing)
@@ -349,139 +342,11 @@ Namespace BTA_OSG
                         _mysqlProcess = Nothing
                     End Try
                 End If
-
-                StopCloudflaredProcessLocked()
             End SyncLock
-        End Sub
-
-        ''' <summary>
-        ''' Gets the active trycloudflare.com tunnel URL if running.
-        ''' </summary>
-        Public Shared ReadOnly Property ActiveTunnelUrl As String
-            Get
-                Return _activeTunnelUrl
-            End Get
-        End Property
-
-        ''' <summary>
-        ''' Gets the most recent tunnel startup or cloudflared error diagnostic.
-        ''' </summary>
-        Public Shared ReadOnly Property LastTunnelError As String
-            Get
-                Return _lastTunnelError
-            End Get
-        End Property
-
-        ''' <summary>
-        ''' Gets whether the Cloudflare tunnel process is currently running.
-        ''' </summary>
-        Public Shared ReadOnly Property IsTunnelRunning As Boolean
-            Get
-                SyncLock _syncLock
-                    Return _cloudflaredProcess IsNot Nothing AndAlso Not _cloudflaredProcess.HasExited
-                End SyncLock
-            End Get
-        End Property
-
-        ''' <summary>
-        ''' Stops the running Cloudflare tunnel process if active.
-        ''' </summary>
-        Public Shared Sub StopTunnel()
-            SyncLock _syncLock
-                StopCloudflaredProcessLocked()
-            End SyncLock
-        End Sub
-
-        Private Shared Sub StopCloudflaredProcessLocked()
-            If _cloudflaredProcess IsNot Nothing Then
-                Try
-                    If Not _cloudflaredProcess.HasExited Then
-                        _cloudflaredProcess.Kill(True)
-                    End If
-                Catch
-                Finally
-                    _cloudflaredProcess.Dispose()
-                    _cloudflaredProcess = Nothing
-                    _activeTunnelUrl = Nothing
-                End Try
-            End If
-            ClearTunnelUrlJs()
-        End Sub
-
-        Private Shared Function ResolveTunnelUrlJsPath() As String
-            For Each cand As String In RuntimePathCandidates("portal", "runtime", "tunnel-url.js")
-                Dim dir = Path.GetDirectoryName(cand)
-                If Not String.IsNullOrEmpty(dir) AndAlso Directory.Exists(dir) Then Return cand
-            Next
-            Return Nothing
-        End Function
-
-        Private Shared Sub WriteTunnelUrlJs(url As String)
-            If String.IsNullOrWhiteSpace(url) Then Return
-            Dim pathToWrite = ResolveTunnelUrlJsPath()
-            If String.IsNullOrEmpty(pathToWrite) Then Return
-            Try
-                Dim safe = url.Replace("\", "\\").Replace("""", "\""")
-                File.WriteAllText(pathToWrite, $"window.__OSG_TUNNEL_URL__ = ""{safe}"";" & Environment.NewLine, New System.Text.UTF8Encoding(False))
-            Catch
-            End Try
-        End Sub
-
-        Private Shared Sub ClearTunnelUrlJs()
-            Dim pathToClear = ResolveTunnelUrlJsPath()
-            If String.IsNullOrEmpty(pathToClear) OrElse Not File.Exists(pathToClear) Then Return
-            Try
-                File.Delete(pathToClear)
-            Catch
-            End Try
         End Sub
 
         Private Shared Sub OnProcessExit(sender As Object, e As EventArgs)
             StopServer()
-        End Sub
-
-        Public Shared Function BuildCloudflaredArguments(targetUri As String) As String
-            Return $"tunnel --metrics 127.0.0.1:20241 --url {targetUri}"
-        End Function
-
-        Public Shared Function ParseTunnelOutputLine(line As String, ByRef foundUrl As String, ByRef errorDetail As String) As Boolean
-            foundUrl = Nothing
-            errorDetail = Nothing
-            If String.IsNullOrWhiteSpace(line) Then Return False
-            Dim m = System.Text.RegularExpressions.Regex.Match(line, "https://[a-zA-Z0-9-]+\.trycloudflare\.com")
-            If m.Success Then
-                foundUrl = m.Value
-                Return True
-            End If
-            If line.IndexOf("ERR", StringComparison.Ordinal) >= 0 OrElse
-               line.IndexOf("FTL", StringComparison.Ordinal) >= 0 OrElse
-               line.IndexOf("429", StringComparison.Ordinal) >= 0 OrElse
-               line.IndexOf("failed", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-               line.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 Then
-                errorDetail = line.Trim()
-            End If
-            Return False
-        End Function
-
-        Public Shared Function BuildTunnelFailureMessage(lastError As String) As String
-            If Not String.IsNullOrWhiteSpace(lastError) Then
-                If lastError.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 Then
-                    Return $"Could not start Cloudflare Tunnel: {lastError}"
-                End If
-                Return $"Could not start Cloudflare Tunnel ({lastError}). Check internet connectivity, firewall rules, or try again in a moment."
-            End If
-            Return "Could not retrieve a Cloudflare Tunnel link before timeout. Check internet connectivity or firewall access and try again."
-        End Function
-
-        Private Shared Sub CaptureTunnelUrlFromOutput(sender As Object, e As DataReceivedEventArgs)
-            If String.IsNullOrEmpty(e.Data) Then Return
-            Dim url As String = Nothing
-            Dim err As String = Nothing
-            If ParseTunnelOutputLine(e.Data, url, err) Then
-                _activeTunnelUrl = url
-            ElseIf Not String.IsNullOrWhiteSpace(err) Then
-                _lastTunnelError = err
-            End If
         End Sub
 
         ' The desktop can run from the repo's bin tree, a published dist folder, or beside the
@@ -623,160 +488,6 @@ Namespace BTA_OSG
             End If
 
             Return Nothing
-        End Function
-
-        ''' <summary>
-        ''' Locates the bundled cloudflared executable.
-        ''' </summary>
-        Public Shared Function ResolveCloudflaredExecutable() As String
-            For Each fileName In {"cloudflared.exe", "cloudflared-windows-amd64.exe"}
-                For Each cand In RuntimePathCandidates("portal", fileName)
-                    If File.Exists(cand) Then Return cand
-                Next
-            Next
-
-            Return Nothing
-        End Function
-
-        ''' <summary>
-        ''' Starts Cloudflare Tunnel headlessly with ZERO popup windows, captures the public URL,
-        ''' and stops cleanly on app exit.
-        ''' </summary>
-        Public Shared Async Function StartCloudflareTunnelHeadlessAsync(Optional statusCallback As Action(Of String) = Nothing) As Task(Of String)
-            Try
-                _lastTunnelError = Nothing
-                If IsTunnelRunning AndAlso Not String.IsNullOrEmpty(_activeTunnelUrl) Then
-                    statusCallback?.Invoke($"Cloudflare Live: {_activeTunnelUrl}")
-                    Return _activeTunnelUrl
-                End If
-
-                statusCallback?.Invoke("Cloudflare: Starting local portal service...")
-                Await Task.Run(Sub()
-                                   EnsureMySqlRunning()
-                                   StartHeadlessServer()
-                               End Sub).ConfigureAwait(False)
-
-                Dim exePath = ResolveCloudflaredExecutable()
-                If String.IsNullOrEmpty(exePath) OrElse Not File.Exists(exePath) Then
-                    _lastTunnelError = "cloudflared.exe was not found in portal folder."
-                    statusCallback?.Invoke($"Cloudflare: {_lastTunnelError}")
-                    Return Nothing
-                End If
-
-                SyncLock _syncLock
-                    If _cloudflaredProcess IsNot Nothing AndAlso _cloudflaredProcess.HasExited Then
-                        _cloudflaredProcess.Dispose()
-                        _cloudflaredProcess = Nothing
-                        _activeTunnelUrl = Nothing
-                    End If
-                    If _cloudflaredProcess Is Nothing Then
-                        Dim uriStr = BuildTunnelTargetUrl()
-                        Dim psi As New ProcessStartInfo With {
-                            .FileName = exePath,
-                            .Arguments = BuildCloudflaredArguments(uriStr),
-                            .CreateNoWindow = True,
-                            .UseShellExecute = False,
-                            .WindowStyle = ProcessWindowStyle.Hidden,
-                            .RedirectStandardError = True,
-                            .RedirectStandardOutput = True,
-                            .WorkingDirectory = Path.GetDirectoryName(exePath)
-                        }
-
-                        _cloudflaredProcess = New Process With {
-                            .StartInfo = psi,
-                            .EnableRaisingEvents = True
-                        }
-
-                        AddHandler _cloudflaredProcess.ErrorDataReceived, AddressOf CaptureTunnelUrlFromOutput
-                        AddHandler _cloudflaredProcess.OutputDataReceived, AddressOf CaptureTunnelUrlFromOutput
-
-                        _cloudflaredProcess.Start()
-                        _cloudflaredProcess.BeginErrorReadLine()
-                        _cloudflaredProcess.BeginOutputReadLine()
-                    End If
-                End SyncLock
-
-                statusCallback?.Invoke("Cloudflare: Connecting secure tunnel...")
-
-                ' Query the metrics server on http://127.0.0.1:20241/quicktunnel or wait for output regex
-                Await PollTunnelUrlFromMetrics(statusCallback).ConfigureAwait(False)
-
-                If Not String.IsNullOrEmpty(_activeTunnelUrl) Then
-                    WriteTunnelUrlJs(_activeTunnelUrl)
-                    statusCallback?.Invoke($"Cloudflare Live: {_activeTunnelUrl}")
-                    Return _activeTunnelUrl
-                Else
-                    If String.IsNullOrWhiteSpace(_lastTunnelError) Then
-                        _lastTunnelError = "Timed out waiting for trycloudflare.com public link."
-                    End If
-                    StopTunnel()
-                    statusCallback?.Invoke($"Cloudflare: {_lastTunnelError}")
-                    Return Nothing
-                End If
-            Catch ex As Exception
-                _lastTunnelError = ex.Message
-                statusCallback?.Invoke("Failed to launch Cloudflare Tunnel: " & ex.Message)
-                Return Nothing
-            End Try
-        End Function
-
-        ''' <summary>Waits for the public hostname to land: poll the local quicktunnel
-        ''' metrics endpoint every 400 ms up to 45 tries (~18s), while the output regex handlers
-        ''' race the same shared _activeTunnelUrl from the process pipe. Stops immediately if
-        ''' cloudflared exits early so crashes/429s fail fast with real diagnostics.</summary>
-        Private Shared Async Function PollTunnelUrlFromMetrics(Optional statusCallback As Action(Of String) = Nothing) As Task
-            Using client As New HttpClient() With {.Timeout = TimeSpan.FromSeconds(2)}
-                For i As Integer = 1 To 45
-                    If Not String.IsNullOrEmpty(_activeTunnelUrl) Then
-                        Exit For
-                    End If
-
-                    Dim exited As Boolean = False
-                    Dim exitCode As Integer = 0
-                    SyncLock _syncLock
-                        If _cloudflaredProcess Is Nothing OrElse _cloudflaredProcess.HasExited Then
-                            exited = True
-                            If _cloudflaredProcess IsNot Nothing Then
-                                Try
-                                    exitCode = _cloudflaredProcess.ExitCode
-                                Catch
-                                End Try
-                            End If
-                        End If
-                    End SyncLock
-                    If exited Then
-                        If String.IsNullOrWhiteSpace(_lastTunnelError) Then
-                            _lastTunnelError = $"cloudflared exited with code {exitCode}."
-                        End If
-                        Exit For
-                    End If
-
-                    If i > 1 AndAlso (i Mod 5 = 0) Then
-                        statusCallback?.Invoke($"Cloudflare: Waiting for public link ({(i * 400) \ 1000}s)...")
-                    End If
-
-                    Await Task.Delay(400).ConfigureAwait(False)
-
-                    Try
-                        Dim json = Await client.GetStringAsync("http://127.0.0.1:20241/quicktunnel").ConfigureAwait(False)
-                        If Not String.IsNullOrWhiteSpace(json) AndAlso json.Contains("hostname") Then
-                            Dim idx = json.IndexOf("""hostname"":""", StringComparison.OrdinalIgnoreCase)
-                            If idx >= 0 Then
-                                Dim startIdx = idx + 12
-                                Dim endIdx = json.IndexOf(""""c, startIdx)
-                                If endIdx > startIdx Then
-                                    Dim host = json.Substring(startIdx, endIdx - startIdx)
-                                    If Not String.IsNullOrWhiteSpace(host) Then
-                                        _activeTunnelUrl = "https://" & host
-                                        Exit For
-                                    End If
-                                End If
-                            End If
-                        End If
-                    Catch
-                    End Try
-                Next
-            End Using
         End Function
     End Class
 End Namespace

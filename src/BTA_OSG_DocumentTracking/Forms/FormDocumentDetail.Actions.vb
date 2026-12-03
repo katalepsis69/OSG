@@ -617,11 +617,16 @@ Namespace BTA_OSG
                 End If
 
                 Dim staff = CurrentStaffIdentity()
-                If Program.Coordinator IsNot Nothing Then
-                    Program.Coordinator.UpdateSoftCopyLink(DocID, candidate, staff.Name, staff.UserId)
-                Else
-                    EmbeddedDB.UpdateSoftCopyLink(DocID, candidate, staff.Name, staff.UserId)
-                End If
+                Try
+                    If Program.Coordinator IsNot Nothing Then
+                        Program.Coordinator.UpdateSoftCopyLink(DocID, candidate, staff.Name, staff.UserId)
+                    Else
+                        EmbeddedDB.UpdateSoftCopyLink(DocID, candidate, staff.Name, staff.UserId)
+                    End If
+                Catch ex As Exception
+                    MessageBox.Show("Failed to save soft-copy link: " & ex.Message, "Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+                End Try
 
                 previewNavigatedUrl = Nothing
                 If shouldUploadPortal AndAlso Not String.IsNullOrWhiteSpace(extCn) AndAlso File.Exists(candidate) AndAlso AppStartup.PortalBridgeClient IsNot Nothing Then

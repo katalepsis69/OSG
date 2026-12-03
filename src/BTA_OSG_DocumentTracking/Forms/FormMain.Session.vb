@@ -81,8 +81,18 @@ Namespace BTA_OSG
 
         Private Sub ShowRFIDLoginDialog()
             Using dlg As New FormLogin()
-                If dlg.ShowDialog(Me) = DialogResult.OK AndAlso Not String.IsNullOrEmpty(dlg.ScannedUID) Then
+                Dim result = dlg.ShowDialog(Me)
+                If dlg.SettingsUpdated Then
+                    SyncFeatureNavVisibility()
+                End If
+                If result = DialogResult.OK AndAlso Not String.IsNullOrEmpty(dlg.ScannedUID) Then
                     AuthenticateUser(dlg.ScannedUID, dlg.PickedOnScreen)
+                ElseIf dlg.SettingsUpdated Then
+                    PopulateStaffDropdowns()
+                    RefreshActiveTabGrid()
+                End If
+                If dlg.SettingsUpdated AndAlso Program.IsDatabaseConnected Then
+                    Dim syncTask = RunSqlSyncAsync()
                 End If
             End Using
         End Sub

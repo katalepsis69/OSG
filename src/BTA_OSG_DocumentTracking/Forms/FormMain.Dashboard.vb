@@ -19,7 +19,7 @@ Namespace BTA_OSG
                 .Padding = New Padding(0)
             }
             tblDashboard.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            tblDashboard.RowStyles.Add(New RowStyle(SizeType.Absolute, 96.0F))
+            tblDashboard.RowStyles.Add(New RowStyle(SizeType.Absolute, Dpi(96.0F)))
             tblDashboard.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
 
             Dim pnlCards As New TableLayoutPanel With {
@@ -39,7 +39,7 @@ Namespace BTA_OSG
             lblStatTotalDocs = CreateStatCard(pnlCards, 0, "TOTAL OSG DOCUMENTS (ALL)", "0", CivicCalmTheme.ColorPrimary, Sub() FilterDashboardByStatus(""))
             lblStatForReview = CreateStatCard(pnlCards, 1, "PENDING REVIEW (ALL)", "0", CivicCalmTheme.ColorInfo, Sub() FilterDashboardByStatus("For Review"))
             lblStatForRevision = CreateStatCard(pnlCards, 2, "ACTION REQD (REVISION, ALL)", "0", CivicCalmTheme.ColorDanger, Sub() FilterDashboardByStatus("For Revision"))
-            lblStatVaultStorage = CreateStatCard(pnlCards, 3, "APPROVED / RELEASED (ALL)", "0", CivicCalmTheme.ColorAccentSG, Sub() FilterDashboardByStatus("Approved"))
+            lblStatVaultStorage = CreateStatCard(pnlCards, 3, "APPROVED / RELEASED (ALL)", "0", CivicCalmTheme.ColorAccentSG, Sub() FilterDashboardByStatus(If(Not _dashHasApproved AndAlso _dashHasReleased, "Released", "Approved")))
 
             Dim pnlGridCard As New Panel With {
                 .Dock = DockStyle.Fill,

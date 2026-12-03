@@ -99,7 +99,7 @@ function send_brevo_mail(string $toEmail, string $toName, string $subject, strin
     $response = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curlError = curl_error($ch);
-    curl_close($ch);
+    unset($ch);
 
     if ($response === false || !empty($curlError)) {
         error_log('[Mail Error] cURL failure sending to ' . $maskedRecipient . ': ' . $curlError);

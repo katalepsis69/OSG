@@ -226,8 +226,9 @@ Namespace BTA_OSG
         ''' UNIQUE-username badge-suffix retry, the badge issue, and the role assign.
         ''' Any guard refusal or SQL failure rethrows so the caller rolls back whole.</summary>
         Private Sub InsertUserWithCard(fullName As String, role As String, office As String, cleanUid As String, canRoute As Boolean, canMove As Boolean, canSoftCopy As Boolean, enrolledByUserId As Integer, tx As Microsoft.Data.SqlClient.SqlTransaction, claimGuard As Boolean)
-            If claimGuard AndAlso RoleCodeFor(role) = RbacPolicy.ROLE_SYSADMIN AndAlso
-               AppStartup.UserRepo.HasAnyUserWithRole(RbacPolicy.ROLE_SYSADMIN) Then
+            Dim mappedCode = RoleCodeFor(role)
+            If claimGuard AndAlso (mappedCode = RbacPolicy.ROLE_SG OrElse mappedCode = RbacPolicy.ROLE_SYSADMIN) AndAlso
+               (AppStartup.UserRepo.HasAnyUserWithRole(RbacPolicy.ROLE_SG) OrElse AppStartup.UserRepo.HasAnyUserWithRole(RbacPolicy.ROLE_SYSADMIN)) Then
                 Throw New GuardRefusedException("An administrator has already been claimed on this server.")
             End If
             Dim newUser As New User With {

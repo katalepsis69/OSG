@@ -18,13 +18,19 @@ $milestones = [];
 $searched = false;
 $errorMessage = null;
 
-// IP Rate Limiting: maximum 10 queries per minute per client. Bucketing lives in
-// lib/ratelimit.php, which honours CF-Connecting-IP only over loopback (tunnel
-// traffic) and never trusts it from a direct cloud connection.
+// IP Rate Limiting: maximum 10 manual searches per minute, or 30 lightweight status polls per minute.
+$isPoll = (($_GET['poll'] ?? '') === '1');
 if ($searchedCn !== '') {
     $searched = true;
 
-    if (!osg_rate_limit('track', 10, 60)) {
+    $allowed = $isPoll ? osg_rate_limit('track_poll', 30, 60) : osg_rate_limit('track', 10, 60);
+    if (!$allowed) {
+        if ($isPoll) {
+            header('Content-Type: application/json; charset=utf-8');
+            http_response_code(429);
+            echo json_encode(['found' => false, 'rate_limited' => true]);
+            exit;
+        }
         $errorMessage = 'Too many tracking requests from your IP address. Please wait a minute before searching again.';
     } else {
 
@@ -38,6 +44,11 @@ if ($searchedCn !== '') {
 
         // Control number pattern: e.g. COMM-2026-0001-K9X2
         if (!preg_match('/^[A-Z]{2,4}-\d{4}-\d{4,}-[A-Z0-9]{4}$/', $normalizedCn)) {
+            if ($isPoll) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['found' => false]);
+                exit;
+            }
             $errorMessage = 'Invalid control number format. Format must match: PREFIX-YYYY-0000-XXXX (e.g. COMM-2026-0001-K9X2).';
         } else {
             try {
@@ -64,12 +75,34 @@ if ($searchedCn !== '') {
                     $msStmt->execute([$normalizedCn]);
                     $milestones = $msStmt->fetchAll();
                 }
+
+                if ($isPoll) {
+                    header('Content-Type: application/json; charset=utf-8');
+                    echo json_encode($document ? [
+                        'found' => true,
+                        'status' => (string)$document['public_status'],
+                        'count' => count($milestones),
+                        'release_url' => osg_sanitize_public_release_url((string)($document['release_url'] ?? '')),
+                        'html' => render_tracking_receipt($document, $milestones)
+                    ] : ['found' => false]);
+                    exit;
+                }
             } catch (Throwable $ex) {
+                if ($isPoll) {
+                    header('Content-Type: application/json; charset=utf-8');
+                    http_response_code(500);
+                    echo json_encode(['found' => false]);
+                    exit;
+                }
                 error_log('[Tracking Error] ' . $ex->getMessage());
                 $errorMessage = 'A database error occurred while querying status. Please try again.';
             }
         }
     }
+} elseif ($isPoll) {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['found' => false]);
+    exit;
 }
 
 /**
@@ -103,6 +136,130 @@ function format_pst_time(string $utcTimeStr): string {
     } catch (Throwable $e) {
         return htmlspecialchars($utcTimeStr, ENT_QUOTES, 'UTF-8') . ' UTC';
     }
+}
+
+/**
+ * Renders the tracked document card and milestone timeline (shared by initial render and live polling).
+ */
+function render_tracking_receipt(array $document, array $milestones): string {
+    $statusKey = strtolower(str_replace(' ', '-', (string)$document['public_status']));
+    $custodyText = match ($statusKey) {
+        'received' => 'Office of the Secretary-General &bull; Records Section',
+        'under-review' => 'Records Section &bull; Under Evaluation',
+        'for-processing' => 'Assigned Action Section &bull; In Queue',
+        'approved' => 'Office of the Secretary-General &bull; Endorsement Complete',
+        'ready-for-release' => 'Office of the Secretary-General &bull; Ready for Digital Release',
+        'rejected' => 'Closed &bull; Records Section',
+        default => 'BTA OSG Records Section'
+    };
+    $cnEsc = htmlspecialchars((string)$document['control_number'], ENT_QUOTES, 'UTF-8');
+    $validReleaseUrl = osg_sanitize_public_release_url((string)($document['release_url'] ?? ''));
+
+    ob_start();
+    ?>
+    <div class="portal-receipt">
+        <div class="portal-receipt-header">
+            <div>
+                <div style="font-size: 0.8125rem; color: var(--color-text-muted); font-weight: 700; letter-spacing: 0.05em;">OFFICIAL CONTROL NUMBER</div>
+                <div class="portal-control-number-badge" style="margin: 0.25rem 0 0 0;">
+                    <?= $cnEsc ?>
+                </div>
+                <div class="portal-actions-bar">
+                    <button type="button" class="portal-btn-utility" id="btn_copy_cn" onclick="copyControlNumber('<?= $cnEsc ?>')">
+                        <span id="copy_text">Copy Control Number</span>
+                    </button>
+                    <button type="button" class="portal-btn-utility" onclick="window.print()">
+                        <span>Print Tracking Receipt</span>
+                    </button>
+                </div>
+            </div>
+            <div>
+                <span class="portal-status-pill <?= get_status_class((string)$document['public_status']) ?>">
+                    <?= htmlspecialchars((string)$document['public_status'], ENT_QUOTES, 'UTF-8') ?>
+                </span>
+            </div>
+        </div>
+
+        <div class="portal-kv-list">
+            <div class="portal-kv-label">Document Title:</div>
+            <div class="portal-kv-value" style="font-weight: 600; color: var(--color-text);">
+                <?= htmlspecialchars((string)$document['document_title'], ENT_QUOTES, 'UTF-8') ?>
+            </div>
+
+            <div class="portal-kv-label">Classification Category:</div>
+            <div class="portal-kv-value">
+                <?= htmlspecialchars((string)$document['category'], ENT_QUOTES, 'UTF-8') ?>
+            </div>
+
+            <div class="portal-kv-label">Registered Date:</div>
+            <div class="portal-kv-value">
+                <?= format_pst_time((string)$document['created_at']) ?>
+            </div>
+
+            <div class="portal-kv-label">Current Custody:</div>
+            <div class="portal-kv-value" style="color: var(--color-accent); font-weight: 600;">
+                <?= $custodyText ?>
+            </div>
+        </div>
+
+        <?php if ($statusKey === 'rejected'): ?>
+        <div class="portal-alert portal-alert-danger" role="alert">
+            <span class="portal-alert-title">Submission Not Approved:</span>
+            This submission was not approved for further processing. Please contact the Records Section for assistance.
+        </div>
+        <?php elseif (in_array($statusKey, ['ready-for-release', 'approved'], true)): ?>
+            <?php if ($validReleaseUrl !== ''): ?>
+            <div class="portal-alert portal-alert-success" style="margin-top: 1.25rem;" role="region" aria-label="Digital Document Release">
+                <div class="portal-alert-title">Digital Document Release Ready</div>
+                <p style="margin: 0.35rem 0 0.75rem 0;">
+                    Your official digital copy / endorsement is available for download and viewing.
+                </p>
+                <a href="<?= htmlspecialchars($validReleaseUrl, ENT_QUOTES, 'UTF-8') ?>"
+                   target="_blank" rel="noopener noreferrer"
+                   class="portal-btn portal-btn-success">
+                    View / Download Official Copy
+                </a>
+            </div>
+            <?php elseif ($statusKey === 'ready-for-release'): ?>
+            <div class="portal-alert portal-alert-info" style="margin-top: 1.25rem;" role="status">
+                <div class="portal-alert-title">Digital Document Release Pending Link</div>
+                <div>
+                    This document is marked Ready for Release. If no digital link appears yet, the Records Section can release your signed copy directly at the counter or attach the digital link shortly.
+                </div>
+            </div>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <!-- Chronological Milestones History (Complete data preservation) -->
+        <div style="margin-top: 2rem;">
+            <h2 style="font-size: 1rem; color: var(--color-primary); margin-bottom: 1rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">
+                Milestone Activity Log
+            </h2>
+
+            <?php if (empty($milestones)): ?>
+                <p style="color: var(--color-text-muted); font-size: 0.875rem;">No additional status transitions recorded yet.</p>
+            <?php else: ?>
+                <div class="portal-timeline">
+                    <?php foreach ($milestones as $ms): ?>
+                        <div class="portal-timeline-item">
+                            <div class="portal-timeline-bullet"></div>
+                            <div class="portal-timeline-time">
+                                <?= format_pst_time((string)$ms['created_at']) ?>
+                            </div>
+                            <div class="portal-timeline-content">
+                                Status updated to
+                                <span class="portal-status-pill <?= get_status_class((string)$ms['public_status']) ?>" style="font-size: 0.75rem; padding: 0.15rem 0.6rem;">
+                                    <?= htmlspecialchars((string)$ms['public_status'], ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php
+    return (string)ob_get_clean();
 }
 ?>
 <!DOCTYPE html>
@@ -178,122 +335,8 @@ function format_pst_time(string $utcTimeStr): string {
                     No registered document was found with control number <strong><?= htmlspecialchars($searchedCn, ENT_QUOTES, 'UTF-8') ?></strong>. Please verify the code on your official receipt and check for typographical errors.
                 </div>
             <?php elseif ($document): ?>
-                <?php
-                    $statusKey = strtolower(str_replace(' ', '-', (string)$document['public_status']));
-                    $custodyText = match($statusKey) {
-                        'received' => 'Office of the Secretary-General &bull; Records Section',
-                        'under-review' => 'Records Section &bull; Under Evaluation',
-                        'for-processing' => 'Assigned Action Section &bull; In Queue',
-                        'approved' => 'Office of the Secretary-General &bull; Endorsement Complete',
-                        'ready-for-release' => 'Office of the Secretary-General &bull; Ready for Digital Release',
-                        'rejected' => 'Closed &bull; Records Section',
-                        default => 'BTA OSG Records Section'
-                    };
-                ?>
-                <!-- Document Details Card -->
-                <div class="portal-receipt">
-                    <div class="portal-receipt-header">
-                        <div>
-                            <div style="font-size: 0.8125rem; color: var(--color-text-muted); font-weight: 700; letter-spacing: 0.05em;">OFFICIAL CONTROL NUMBER</div>
-                            <div class="portal-control-number-badge" style="margin: 0.25rem 0 0 0;">
-                                <?= htmlspecialchars((string)$document['control_number'], ENT_QUOTES, 'UTF-8') ?>
-                            </div>
-                            <div class="portal-actions-bar">
-                                <button type="button" class="portal-btn-utility" id="btn_copy_cn" onclick="copyControlNumber('<?= htmlspecialchars((string)$document['control_number'], ENT_QUOTES, 'UTF-8') ?>')">
-                                    <span id="copy_text">Copy Control Number</span>
-                                </button>
-                                <button type="button" class="portal-btn-utility" onclick="window.print()">
-                                    <span>Print Tracking Receipt</span>
-                                </button>
-                            </div>
-                        </div>
-                        <div>
-                            <span class="portal-status-pill <?= get_status_class((string)$document['public_status']) ?>">
-                                <?= htmlspecialchars((string)$document['public_status'], ENT_QUOTES, 'UTF-8') ?>
-                            </span>
-                        </div>
-                    </div>
-
-                    <div class="portal-kv-list">
-                        <div class="portal-kv-label">Document Title:</div>
-                        <div class="portal-kv-value" style="font-weight: 600; color: var(--color-text);">
-                            <?= htmlspecialchars((string)$document['document_title'], ENT_QUOTES, 'UTF-8') ?>
-                        </div>
-
-                        <div class="portal-kv-label">Classification Category:</div>
-                        <div class="portal-kv-value">
-                            <?= htmlspecialchars((string)$document['category'], ENT_QUOTES, 'UTF-8') ?>
-                        </div>
-
-                        <div class="portal-kv-label">Registered Date:</div>
-                        <div class="portal-kv-value">
-                            <?= format_pst_time((string)$document['created_at']) ?>
-                        </div>
-
-                        <div class="portal-kv-label">Current Custody:</div>
-                        <div class="portal-kv-value" style="color: var(--color-accent); font-weight: 600;">
-                            <?= $custodyText ?>
-                        </div>
-                    </div>
-
-                    <?php if ($statusKey === 'rejected'): ?>
-                    <div class="portal-alert portal-alert-danger" role="alert">
-                        <span class="portal-alert-title">Submission Not Approved:</span>
-                        This submission was not approved for further processing. Please contact the Records Section for assistance.
-                    </div>
-                    <?php elseif (in_array($statusKey, ['ready-for-release', 'approved'], true)): ?>
-                        <?php
-                            $validReleaseUrl = osg_sanitize_public_release_url((string)($document['release_url'] ?? ''));
-                        ?>
-                        <?php if ($validReleaseUrl !== ''): ?>
-                        <div class="portal-alert portal-alert-success" style="margin-top: 1.25rem;" role="region" aria-label="Digital Document Release">
-                            <div class="portal-alert-title">Digital Document Release Ready</div>
-                            <p style="margin: 0.35rem 0 0.75rem 0;">
-                                Your official digital copy / endorsement is available for download and viewing.
-                            </p>
-                            <a href="<?= htmlspecialchars($validReleaseUrl, ENT_QUOTES, 'UTF-8') ?>"
-                               target="_blank" rel="noopener noreferrer"
-                               class="portal-btn portal-btn-success">
-                                View / Download Official Copy
-                            </a>
-                        </div>
-                        <?php elseif ($statusKey === 'ready-for-release'): ?>
-                        <div class="portal-alert portal-alert-info" style="margin-top: 1.25rem;" role="status">
-                            <div class="portal-alert-title">Digital Document Release Pending Link</div>
-                            <div>
-                                This document is marked Ready for Release. If no digital link appears yet, the Records Section can release your signed copy directly at the counter or attach the digital link shortly.
-                            </div>
-                        </div>
-                        <?php endif; ?>
-                    <?php endif; ?>
-
-                    <!-- Chronological Milestones History (Complete data preservation) -->
-                    <div style="margin-top: 2rem;">
-                        <h2 style="font-size: 1rem; color: var(--color-primary); margin-bottom: 1rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">
-                            Milestone Activity Log
-                        </h2>
-
-                        <?php if (empty($milestones)): ?>
-                            <p style="color: var(--color-text-muted); font-size: 0.875rem;">No additional status transitions recorded yet.</p>
-                        <?php else: ?>
-                            <div class="portal-timeline">
-                                <?php foreach ($milestones as $ms): ?>
-                                    <div class="portal-timeline-item">
-                                        <div class="portal-timeline-bullet"></div>
-                                        <div class="portal-timeline-time">
-                                            <?= format_pst_time((string)$ms['created_at']) ?>
-                                        </div>
-                                        <div class="portal-timeline-content">
-                                            Status updated to
-                                            <span class="portal-status-pill <?= get_status_class((string)$ms['public_status']) ?>" style="font-size: 0.75rem; padding: 0.15rem 0.6rem;">
-                                                <?= htmlspecialchars((string)$ms['public_status'], ENT_QUOTES, 'UTF-8') ?>
-                                            </span>
-                                        </div>
-                                    </div>
-                                <?php endforeach; ?>
-                            </div>
-                        <?php endif; ?>
-                    </div>
+                <div id="track-receipt-container" aria-live="polite">
+                    <?= render_tracking_receipt($document, $milestones) ?>
                 </div>
             <?php endif; ?>
         </section>
@@ -477,6 +520,38 @@ function format_pst_time(string $utcTimeStr): string {
             }, 10);
         });
     });
+    <?php if ($document): ?>
+    (function() {
+        var cn = <?= json_encode((string)$document['control_number']) ?>;
+        var currentStatus = <?= json_encode((string)$document['public_status']) ?>;
+        var currentCount = <?= count($milestones) ?>;
+        var currentReleaseUrl = <?= json_encode(osg_sanitize_public_release_url((string)($document['release_url'] ?? ''))) ?>;
+        var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        setInterval(function() {
+            if (document.hidden) return;
+            fetch('track.php?cn=' + encodeURIComponent(cn) + '&poll=1', { headers: { 'Accept': 'application/json' } })
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(d) {
+                    if (!d || !d.found || !d.html) return;
+                    if (d.status === currentStatus && d.count === currentCount && (d.release_url || '') === currentReleaseUrl) return;
+                    currentStatus = d.status;
+                    currentCount = d.count;
+                    currentReleaseUrl = d.release_url || '';
+                    var box = document.getElementById('track-receipt-container');
+                    if (!box) return;
+                    if (reduceMotion) {
+                        box.innerHTML = d.html;
+                        return;
+                    }
+                    box.style.transition = 'opacity 160ms ease';
+                    box.style.opacity = '0.55';
+                    box.innerHTML = d.html;
+                    requestAnimationFrame(function() { box.style.opacity = '1'; });
+                })
+                .catch(function() {});
+        }, 5000);
+    })();
+    <?php endif; ?>
     </script>
 </body>
 </html>

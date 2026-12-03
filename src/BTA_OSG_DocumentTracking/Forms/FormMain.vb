@@ -105,20 +105,19 @@ Namespace BTA_OSG
         ' Portal Intake Controls
         Private dgvPortalQueue As DataGridView
         Private btnOpenPortal As Button
-        Private btnStartTunnel As Button
         Private btnPortalRefresh As Button
         Private btnPortalImportSelected As Button
-        Private prgPortalBusy As ProgressBar
         Private lblPortalStatus As Label
         Private lblPortalWatermark As Label
         Private _portalSubmissions As New List(Of PortalSubmission)()
-        Private _isTunnelConnecting As Boolean = False
 
         ' Dashboard Controls
         Private lblStatTotalDocs As Label
         Private lblStatForReview As Label
         Private lblStatForRevision As Label
         Private lblStatVaultStorage As Label
+        Private _dashHasApproved As Boolean = False
+        Private _dashHasReleased As Boolean = False
         Private cmbDashSection As ComboBox
         Private cmbDashCategory As ComboBox
         Private cmbDashStatus As ComboBox
@@ -172,7 +171,6 @@ Namespace BTA_OSG
         Private lblUsersWatermark As Label
         Private txtNewUserName As TextBox
         Private cmbNewUserRole As ComboBox
-        Private cmbNewUserSection As ComboBox
         Private lblSectionNotice As Label
         Private chkCanRoute As CheckBox
         Private chkCanMove As CheckBox
@@ -279,9 +277,12 @@ Namespace BTA_OSG
             SwitchNavView(0)
 
             If AppSettings.Instance.PortalSettings.PortalEnabled Then
-                _portalStartupTask = Task.Run(Async Function()
-                                                  Return Await PortalServerManager.EnsureRunningAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(False)
-                                              End Function)
+                If PortalServerManager.IsLoopbackBaseUrl(AppSettings.Instance.PortalSettings.BaseUrl) Then
+                    _portalStartupTask = Task.Run(Async Function()
+                                                      Return Await PortalServerManager.EnsureRunningAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(False)
+                                                  End Function)
+                End If
+                AddHandler Me.Shown, Sub() OnPortalPollTick()
             End If
         End Sub
 
@@ -681,14 +682,25 @@ Namespace BTA_OSG
             Dim forReviewCount As Integer = 0
             Dim forRevisionCount As Integer = 0
             Dim approvedReleasedCount As Integer = 0
+            Dim hasApproved As Boolean = False
+            Dim hasReleased As Boolean = False
             SyncLock EmbeddedDB.SyncRoot
                 For Each row As DataRow In allDocs.Rows
                     Dim st = row("CurrentStatus").ToString()
                     If st.IndexOf("REVIEW", StringComparison.OrdinalIgnoreCase) >= 0 Then forReviewCount += 1
                     If st.IndexOf("REVISION", StringComparison.OrdinalIgnoreCase) >= 0 Then forRevisionCount += 1
-                    If st.Equals("APPROVED", StringComparison.OrdinalIgnoreCase) OrElse st.Equals("RELEASED", StringComparison.OrdinalIgnoreCase) Then approvedReleasedCount += 1
+                    If st.Equals("APPROVED", StringComparison.OrdinalIgnoreCase) Then
+                        approvedReleasedCount += 1
+                        hasApproved = True
+                    ElseIf st.Equals("RELEASED", StringComparison.OrdinalIgnoreCase) Then
+                        approvedReleasedCount += 1
+                        hasReleased = True
+                    End If
                 Next
             End SyncLock
+
+            _dashHasApproved = hasApproved
+            _dashHasReleased = hasReleased
 
             lblStatTotalDocs.Text = allDocs.Rows.Count.ToString()
             lblStatForReview.Text = forReviewCount.ToString()
@@ -808,7 +820,7 @@ Namespace BTA_OSG
             If keyData = (Keys.Alt Or Keys.C) Then
                 ' Only claim Alt+C while the active view actually has filters: command keys
                 ' resolve before mnemonics, so an unconditional claim deadens &Clear Form on
-                ' Registry and &Cloudflare Tunnel on Portal Intake.
+                ' Registry.
                 Select Case activeNavIndex
                     Case 0, 1, 4, 6
                         ClearActiveViewFilters()

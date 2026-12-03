@@ -32,8 +32,6 @@ Namespace BTA_OSG.Tests
                 AppSettings.Instance.PortalSettings.BaseUrl = "http://127.0.0.1:9090"
                 Assert.AreEqual("http://127.0.0.1:9090", PortalServerManager.NormalizedLoopbackBaseUrl(),
                                 "A loopback BaseUrl the operator typed must be kept as is.")
-                Assert.AreEqual("http://127.0.0.1:9090", PortalServerManager.BuildTunnelTargetUrl(),
-                                "Headless Cloudflare tunnel must target the configured loopback port, not hardcoded 8085.")
             Finally
                 AppSettings.Instance.PortalSettings.BaseUrl = original
             End Try
@@ -128,34 +126,6 @@ Namespace BTA_OSG.Tests
             Finally
                 If System.IO.Directory.Exists(dir) Then System.IO.Directory.Delete(dir, True)
             End Try
-        End Sub
-
-        <TestMethod>
-        Public Sub BuildCloudflaredArguments_PinsIpv4MetricsAddress()
-            Dim args = PortalServerManager.BuildCloudflaredArguments("http://127.0.0.1:8085")
-            Assert.IsTrue(args.Contains("--metrics 127.0.0.1:20241"), "Metrics listener must bind 127.0.0.1 so IPv4 HttpClient polling does not miss IPv6 localhost.")
-            Assert.IsTrue(args.Contains("--url http://127.0.0.1:8085"))
-        End Sub
-
-        <TestMethod>
-        Public Sub ParseTunnelOutputLine_ExtractsUrlAndErrorDiagnostics()
-            Dim url As String = Nothing
-            Dim err As String = Nothing
-            Assert.IsTrue(PortalServerManager.ParseTunnelOutputLine("2026-11-30T10:00:00Z INF +--- https://demo-box-test.trycloudflare.com ---+", url, err))
-            Assert.AreEqual("https://demo-box-test.trycloudflare.com", url)
-
-            url = Nothing
-            err = Nothing
-            Assert.IsFalse(PortalServerManager.ParseTunnelOutputLine("2026-11-30T10:00:01Z ERR failed to request quick Tunnel: 429 Too Many Requests", url, err))
-            Assert.IsNotNull(err)
-            Assert.IsTrue(err.Contains("429 Too Many Requests"), "Cloudflared ERR line must be preserved for operator feedback.")
-        End Sub
-
-        <TestMethod>
-        Public Sub BuildTunnelFailureMessage_ReportsRealReasonInsteadOfMissingExeGuess()
-            Dim msg = PortalServerManager.BuildTunnelFailureMessage("failed to request quick Tunnel: 429 Too Many Requests")
-            Assert.IsTrue(msg.Contains("429 Too Many Requests"))
-            Assert.IsFalse(msg.Contains("Verify portal\cloudflared.exe exists"), "Must not blame missing cloudflared.exe when cloudflared ran and reported an error.")
         End Sub
     End Class
 End Namespace

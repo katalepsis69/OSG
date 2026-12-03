@@ -49,8 +49,9 @@ Namespace BTA_OSG
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .ForeColor = CivicCalmTheme.ColorInkMuted,
                 .Dock = DockStyle.Top,
-                .Height = 32,
-                .TextAlign = ContentAlignment.MiddleLeft
+                .AutoSize = True,
+                .MaximumSize = New Size(476, 0),
+                .Padding = New Padding(0, 4, 0, 6)
             }
 
             Dim pnlInput As New Panel With {
@@ -116,6 +117,11 @@ Namespace BTA_OSG
             pnlCard.Controls.Add(lblHeader)
 
             Me.Controls.Add(pnlCard)
+            Dim extraPromptHeight = Math.Max(0, lblPrompt.PreferredHeight - 32)
+            If extraPromptHeight > 0 Then
+                Me.ClientSize = New Size(Me.ClientSize.Width, Me.ClientSize.Height + extraPromptHeight)
+                Me.MinimumSize = New Size(Me.MinimumSize.Width, Me.MinimumSize.Height + extraPromptHeight)
+            End If
             Me.AcceptButton = btnSubmit
             Me.CancelButton = btnCancel
         End Sub

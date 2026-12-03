@@ -50,7 +50,15 @@ Namespace BTA_OSG.Tests
             Try
                 Directory.CreateDirectory(resources)
                 File.WriteAllText(shippedPath, "{ ""Portal"": { ""PortalEnabled"": true, ""BaseUrl"": ""https://bta-osg-portal.alwaysdata.net"", ""BridgeKey"": ""shipped-key"", ""TimeoutSeconds"": 25 } }")
-                File.WriteAllText(localPath, "{ ""IsConfigured"": true, ""Portal"": { ""PortalEnabled"": true, ""BaseUrl"": ""http://localhost:8085"", ""BridgeKey"": """" } }")
+                File.WriteAllText(localPath, "{ ""IsConfigured"": true, ""Portal"": { ""PortalEnabled"": true, ""BaseUrl"": ""http://localhost:8085"", ""BridgeKey"": ""stale-random-local-key"" } }")
+
+                AppSettings.Reload()
+
+                Assert.AreEqual("https://bta-osg-portal.alwaysdata.net", AppSettings.Instance.PortalSettings.BaseUrl)
+                Assert.AreEqual("shipped-key", AppSettings.Instance.PortalSettings.BridgeKey)
+
+                ' Also heal a mismatched BridgeKey when appsettings.local.json already kept the shipped remote URL.
+                File.WriteAllText(localPath, "{ ""IsConfigured"": true, ""Portal"": { ""PortalEnabled"": true, ""BaseUrl"": ""https://bta-osg-portal.alwaysdata.net"", ""BridgeKey"": ""stale-random-local-key"" } }")
 
                 AppSettings.Reload()
 

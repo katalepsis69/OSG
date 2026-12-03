@@ -161,11 +161,16 @@ Namespace BTA_OSG
                                     shippedRemoteBaseUrl = ""
                                     shippedRemoteBridgeKey = ""
                                 End If
-                            ElseIf Not String.IsNullOrEmpty(shippedRemoteBaseUrl) AndAlso IsLegacyDefaultPortalUrl(root.Portal.BaseUrl) Then
-                                root.Portal.BaseUrl = shippedRemoteBaseUrl
-                                If Not String.IsNullOrEmpty(shippedRemoteBridgeKey) AndAlso
-                                   (String.IsNullOrWhiteSpace(root.Portal.BridgeKey) OrElse
-                                    String.Equals(root.Portal.BridgeKey.Trim(), "4e5a9b71f92e482db591c890a82b9a714e5a9b71f92e482db591c890a82b9a71", StringComparison.OrdinalIgnoreCase)) Then
+                            ElseIf Not String.IsNullOrEmpty(shippedRemoteBaseUrl) Then
+                                If IsLegacyDefaultPortalUrl(root.Portal.BaseUrl) Then
+                                    root.Portal.BaseUrl = shippedRemoteBaseUrl
+                                    If Not String.IsNullOrEmpty(shippedRemoteBridgeKey) Then
+                                        root.Portal.BridgeKey = shippedRemoteBridgeKey
+                                    End If
+                                ElseIf Not String.IsNullOrEmpty(shippedRemoteBridgeKey) AndAlso
+                                       String.Equals(root.Portal.BaseUrl.Trim().TrimEnd("/"c), shippedRemoteBaseUrl.TrimEnd("/"c), StringComparison.OrdinalIgnoreCase) Then
+                                    ' FormConnect has no BridgeKey editor, so a mismatched key on the same
+                                    ' shipped remote host is always a stale local-portal key from an older install.
                                     root.Portal.BridgeKey = shippedRemoteBridgeKey
                                 End If
                             End If

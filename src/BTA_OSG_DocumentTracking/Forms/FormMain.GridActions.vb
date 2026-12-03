@@ -151,11 +151,15 @@ Namespace BTA_OSG
 
         Friend Function OfficeHistoryForRouting() As List(Of String)
             ' Only suggest internal routing destinations: OriginatingOffice carries external
-            ' citizen/agency senders ("Name (email)"), which do not belong in To Office.
+            ' citizen/agency senders ("Name (email)"), and Central Archival is a terminal
+            ' filing stage rather than an office desk to route live documents to.
             Dim offices As New List(Of String)()
             Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             For Each v As String In DistinctDocumentColumn("DestinationOffice")
-                If Not String.IsNullOrWhiteSpace(v) AndAlso Not v.Contains("@"c) AndAlso seen.Add(v) Then
+                If Not String.IsNullOrWhiteSpace(v) AndAlso
+                   Not v.Contains("@"c) AndAlso
+                   Not v.Equals(SectionNames.Archival, StringComparison.OrdinalIgnoreCase) AndAlso
+                   seen.Add(v) Then
                     offices.Add(v)
                 End If
             Next
@@ -171,7 +175,8 @@ Namespace BTA_OSG
             Dim logs = EmbeddedDB.GetRoutingLogsForDocument(docId)
             If logs.Count = 0 Then Return ""
             Dim lastOffice = If(logs(logs.Count - 1).ToOffice, "")
-            Return If(lastOffice.Contains("@"c), "", lastOffice)
+            If lastOffice.Contains("@"c) OrElse lastOffice.Equals(SectionNames.Archival, StringComparison.OrdinalIgnoreCase) Then Return ""
+            Return lastOffice
         End Function
 
         Private Sub SaveDashboardUiState()

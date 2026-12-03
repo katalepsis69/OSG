@@ -17,6 +17,7 @@ Namespace BTA_OSG
     Public Class UpdateInfo
         Public Property Success As Boolean
         Public Property HasUpdate As Boolean
+        Public Property IsRepublish As Boolean
         Public Property LatestVersion As String = ""
         Public Property DownloadUrl As String = ""
         Public Property ReleaseNotes As String = ""
@@ -114,10 +115,7 @@ Namespace BTA_OSG
                     info.DownloadUrl = downloadUrl
 
                     info.Success = True
-                    Dim versionDelta = (latestVer IsNot Nothing AndAlso latestVer > currentVer)
-                    Dim sameVersion = IsSameVersion(latestVer, currentVer)
-                    Dim republish = (sameVersion AndAlso IsRepublishNewer(releaseBuildStamp, localBuildStamp))
-                    info.HasUpdate = (versionDelta OrElse republish) AndAlso Not String.IsNullOrEmpty(downloadUrl)
+                    PopulateUpdateFlags(info, latestVer, currentVer, releaseBuildStamp, localBuildStamp)
                     Return info
                 End Using
             Catch ex As Exception
@@ -207,6 +205,14 @@ Namespace BTA_OSG
         End If
         Return If(tagName, "")
     End Function
+
+    Friend Sub PopulateUpdateFlags(info As UpdateInfo, latestVer As Version, currentVer As Version, releaseBuildStamp As DateTime, localBuildStamp As DateTime)
+        Dim versionDelta = (latestVer IsNot Nothing AndAlso latestVer > currentVer)
+        Dim sameVersion = IsSameVersion(latestVer, currentVer)
+        Dim republish = (sameVersion AndAlso IsRepublishNewer(releaseBuildStamp, localBuildStamp))
+        info.HasUpdate = (versionDelta OrElse republish) AndAlso Not String.IsNullOrEmpty(info.DownloadUrl)
+        info.IsRepublish = info.HasUpdate AndAlso republish
+    End Sub
 
     ''' <summary>
     ''' True when a same-version release stamped releaseStamp must still be treated as an
@@ -538,7 +544,7 @@ Namespace BTA_OSG
             Dim info = Await CheckUpdateInfoAsync().ConfigureAwait(True)
             If onChecked IsNot Nothing Then onChecked()
             If onUpdateResult IsNot Nothing Then onUpdateResult(info)
-            Using dlg As New FormWhatsNew(info.HasUpdate, info.LatestVersion, info.DownloadUrl, info.ReleaseNotes, info.PublishedAt, alreadyChecked:=True, checkSucceeded:=info.Success)
+            Using dlg As New FormWhatsNew(info.HasUpdate, info.LatestVersion, info.DownloadUrl, info.ReleaseNotes, info.PublishedAt, alreadyChecked:=True, checkSucceeded:=info.Success, isRepublish:=info.IsRepublish)
                 dlg.ShowDialog(ownerForm)
             End Using
         End Function

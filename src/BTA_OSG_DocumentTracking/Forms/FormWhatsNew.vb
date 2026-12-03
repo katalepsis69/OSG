@@ -34,6 +34,7 @@ Namespace BTA_OSG
         Private _downloadCts As System.Threading.CancellationTokenSource
 
         Private _hasUpdate As Boolean = False
+        Private _isRepublish As Boolean = False
         Private _latestVersion As String = ""
         Private _downloadUrl As String = ""
         Private _remoteNotes As String = ""
@@ -67,8 +68,9 @@ Namespace BTA_OSG
             Public Body As RichTextBox
         End Class
 
-        Public Sub New(Optional hasUpdate As Boolean = False, Optional latestVersion As String = "", Optional downloadUrl As String = "", Optional releaseNotes As String = "", Optional latestPublishedAt As DateTime = Nothing, Optional alreadyChecked As Boolean = False, Optional checkSucceeded As Boolean = True)
+        Public Sub New(Optional hasUpdate As Boolean = False, Optional latestVersion As String = "", Optional downloadUrl As String = "", Optional releaseNotes As String = "", Optional latestPublishedAt As DateTime = Nothing, Optional alreadyChecked As Boolean = False, Optional checkSucceeded As Boolean = True, Optional isRepublish As Boolean = False)
             _hasUpdate = hasUpdate
+            _isRepublish = isRepublish
             _latestVersion = latestVersion
             _downloadUrl = downloadUrl
             _remoteNotes = releaseNotes
@@ -140,8 +142,9 @@ Namespace BTA_OSG
             headerLayout.Controls.Add(lblHeaderSubtitle, 0, 1)
 
             lblStatusBadge = New Label With {
-                .AutoSize = False,
-                .Size = New Size(190, 28),
+                .AutoSize = True,
+                .MinimumSize = New Size(190, 28),
+                .Padding = New Padding(12, 5, 12, 5),
                 .TextAlign = ContentAlignment.MiddleCenter,
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .Anchor = AnchorStyles.Right,
@@ -153,7 +156,7 @@ Namespace BTA_OSG
             headerLayout.BringToFront()
 
             If _hasUpdate Then
-                ApplyStatusBadgeStyle(lblStatusBadge, $"Update Available ({AppUpdateService.FormatTagLabel(_latestVersion)})", CivicCalmTheme.ColorBadgeReceivedBg)
+                ApplyStatusBadgeStyle(lblStatusBadge, FormatUpdateBadgeText(_latestVersion, _isRepublish), CivicCalmTheme.ColorBadgeReceivedBg)
             ElseIf _alreadyChecked AndAlso Not _checkSucceeded Then
                 ApplyStatusBadgeStyle(lblStatusBadge, "Update Check Unavailable", CivicCalmTheme.ColorBadgeReceivedBg)
             ElseIf Not String.IsNullOrEmpty(_latestVersion) OrElse _alreadyChecked Then
@@ -289,9 +292,10 @@ Namespace BTA_OSG
                     _remoteNotes = info.ReleaseNotes
                     _latestPublishedAt = info.PublishedAt
                     _hasUpdate = info.HasUpdate
+                    _isRepublish = info.IsRepublish
 
                     If _hasUpdate Then
-                        ApplyStatusBadgeStyle(lblStatusBadge, $"Update Available ({AppUpdateService.FormatTagLabel(_latestVersion)})", CivicCalmTheme.ColorBadgeReceivedBg)
+                        ApplyStatusBadgeStyle(lblStatusBadge, FormatUpdateBadgeText(_latestVersion, _isRepublish), CivicCalmTheme.ColorBadgeReceivedBg)
                         ShowUpdateNowButton()
                     Else
                         ApplyStatusBadgeStyle(lblStatusBadge, $"System Up to Date ({verStr})", CivicCalmTheme.ColorBadgeApprovedBg)
@@ -307,6 +311,12 @@ Namespace BTA_OSG
             If Me.IsDisposed Then Return
             PopulateChangelog(_remoteNotes, pastReleases)
         End Sub
+
+        Friend Shared Function FormatUpdateBadgeText(latestVersion As String, isRepublish As Boolean) As String
+            Dim prefix = If(isRepublish, "Re-update Available", "Update Available")
+            Dim tagLabel = AppUpdateService.FormatTagLabel(latestVersion)
+            Return If(String.IsNullOrWhiteSpace(tagLabel), prefix, $"{prefix} ({tagLabel})")
+        End Function
 
         Private Shared Sub ApplyStatusBadgeStyle(badge As Label, text As String, backColor As Color)
             badge.Text = text

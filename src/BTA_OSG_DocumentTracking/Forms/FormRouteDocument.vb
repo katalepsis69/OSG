@@ -99,7 +99,6 @@ Namespace BTA_OSG
                 .Dock = DockStyle.Fill,
                 .DropDownStyle = ComboBoxStyle.DropDown,
                 .TabIndex = 2,
-                .DropDownWidth = 460,
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .ForeColor = CivicCalmTheme.ColorInk
             }
@@ -114,11 +113,14 @@ Namespace BTA_OSG
             Dim seenOffices As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             If officeHistory IsNot Nothing Then
                 For Each officeName As String In officeHistory
-                    If Not String.IsNullOrWhiteSpace(officeName) AndAlso seenOffices.Add(officeName) Then
+                    If Not String.IsNullOrWhiteSpace(officeName) AndAlso
+                       Not officeName.Equals(SectionNames.Archival, StringComparison.OrdinalIgnoreCase) AndAlso
+                       seenOffices.Add(officeName) Then
                         cmbTo.Items.Add(officeName)
                     End If
                 Next
             End If
+            If seenOffices.Add(SectionNames.SGOffice) Then cmbTo.Items.Add(SectionNames.SGOffice)
             For Each desk As String In SectionNames.DeskNames
                 If seenOffices.Add(desk) Then cmbTo.Items.Add(desk)
             Next

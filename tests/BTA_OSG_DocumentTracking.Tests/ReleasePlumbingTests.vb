@@ -40,6 +40,27 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
+        Public Sub PopulateUpdateFlags_DistinguishesNewVersionFromSameVersionRepublish()
+            Dim newer = New DateTime(2026, 10, 3, 14, 22, 11, DateTimeKind.Utc)
+            Dim older = newer.AddMinutes(-5)
+
+            Dim republishInfo As New UpdateInfo With {.DownloadUrl = "https://example.com/bundle.zip"}
+            AppUpdateService.PopulateUpdateFlags(republishInfo, New Version(3, 4, 3), New Version(3, 4, 3, 0), newer, older)
+            Assert.IsTrue(republishInfo.HasUpdate)
+            Assert.IsTrue(republishInfo.IsRepublish)
+
+            Dim bumpInfo As New UpdateInfo With {.DownloadUrl = "https://example.com/bundle.zip"}
+            AppUpdateService.PopulateUpdateFlags(bumpInfo, New Version(3, 4, 4), New Version(3, 4, 3, 0), newer, older)
+            Assert.IsTrue(bumpInfo.HasUpdate)
+            Assert.IsFalse(bumpInfo.IsRepublish)
+
+            Dim unchangedInfo As New UpdateInfo With {.DownloadUrl = "https://example.com/bundle.zip"}
+            AppUpdateService.PopulateUpdateFlags(unchangedInfo, New Version(3, 4, 3), New Version(3, 4, 3, 0), older, newer)
+            Assert.IsFalse(unchangedInfo.HasUpdate)
+            Assert.IsFalse(unchangedInfo.IsRepublish)
+        End Sub
+
+        <TestMethod>
         Public Sub IsSameVersion_NormalizesTwoPartTags()
             Assert.IsTrue(AppUpdateService.IsSameVersion(New Version(2, 2), New Version(2, 2, 0, 0)))
             Assert.IsTrue(AppUpdateService.IsSameVersion(New Version(2, 1, 6), New Version(2, 1, 6, 0)))

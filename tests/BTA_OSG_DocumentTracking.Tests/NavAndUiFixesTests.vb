@@ -692,6 +692,12 @@ Namespace BTA_OSG.Tests
                     Assert.AreNotEqual(FlatStyle.Flat, cmbAction.FlatStyle, "Action Taken dropdown must keep standard border matching To Office")
                     Dim cmbTo = FieldVal(Of ComboBox)(singleDlg, "cmbTo")
                     Assert.IsTrue(cmbTo.Items.Contains("Secretariat"), "Destination combo must seed standard OSG sections")
+                    Assert.IsTrue(cmbTo.Items.Contains(SectionNames.SGOffice), "Destination combo must always include Office of the Secretary-General even with no routing history")
+                    singleDlg.CreateControl()
+                    singleDlg.PerformLayout()
+                    Dim cmbToLeft = singleDlg.PointToClient(cmbTo.PointToScreen(Point.Empty)).X
+                    Assert.IsTrue(cmbTo.DropDownWidth <= cmbTo.Width, $"To Office dropdown width ({cmbTo.DropDownWidth}) must not exceed its ComboBox width ({cmbTo.Width}).")
+                    Assert.IsTrue(cmbToLeft + cmbTo.DropDownWidth <= singleDlg.ClientSize.Width, "To Office dropdown must not overflow the dialog right edge.")
                 End Using
 
                 Using bulkDlg As New FormRouteDocument(docId, "", "Staff", 1, Nothing, "", New List(Of Integer) From {docId, docId + 1})
@@ -703,16 +709,25 @@ Namespace BTA_OSG.Tests
                     Dim portalDocId = EmbeddedDB.AddDocument("RTE-PORTAL-1", "Regular Communication", "Portal Doc",
                                                              "HALELE (usopcjfairoz@gmail.com)", "Office of the Secretary-General", "CAB-1", "S-1", "BOX-1", "",
                                                              "FOR_REVIEW", "Staff", "INCOMING", "Travel Section")
+                    Dim archivedDocId = EmbeddedDB.AddDocument("RTE-ARCH-1", "Regular Communication", "Archived Doc",
+                                                               "Records Section", SectionNames.Archival, "CAB-1", "S-1", "BOX-1", "",
+                                                               "FILED", "Staff", "INCOMING", "Archived / Filed")
                     Try
                         Dim history = mainFrm.OfficeHistoryForRouting()
                         Assert.IsFalse(history.Contains("HALELE (usopcjfairoz@gmail.com)"),
                                        "External requester OriginatingOffice must never appear in To Office suggestions.")
+                        Assert.IsFalse(history.Contains(SectionNames.Archival),
+                                       "Central Archival is a terminal filing stage and must not appear in To Office suggestions.")
                         Assert.IsTrue(history.Contains("Office of the Secretary-General"),
                                       "DestinationOffice history should still be suggested.")
+                        Assert.AreEqual("", mainFrm.LastRoutedOfficeFor(archivedDocId),
+                                        "LastRoutedOfficeFor must not prefill To Office with Central Archival.")
                     Finally
                         For Each tableName In {"Documents", "RoutingLogs", "Movements"}
-                            For Each r As DataRow In EmbeddedDB.DataSet.Tables(tableName).Select("DocumentID = " & portalDocId)
-                                r.Delete()
+                            For Each idToDelete In {portalDocId, archivedDocId}
+                                For Each r As DataRow In EmbeddedDB.DataSet.Tables(tableName).Select("DocumentID = " & idToDelete)
+                                    r.Delete()
+                                Next
                             Next
                         Next
                     End Try
@@ -981,6 +996,25 @@ Namespace BTA_OSG.Tests
                 Dim badge = FieldVal(Of Label)(unavailable, "lblStatusBadge")
                 Assert.AreEqual(CivicCalmTheme.ColorBadgeReceivedBg, badge.BackColor)
                 Assert.AreEqual(CivicCalmTheme.ColorBadgeText, badge.ForeColor)
+            End Using
+
+            Using newVersion As New FormWhatsNew(hasUpdate:=True, latestVersion:="3.4.3", alreadyChecked:=True, checkSucceeded:=True, isRepublish:=False)
+                newVersion.CreateControl()
+                newVersion.PerformLayout()
+                Dim badge = FieldVal(Of Label)(newVersion, "lblStatusBadge")
+                Assert.AreEqual("Update Available (v3.4.3)", badge.Text)
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeReceivedBg, badge.BackColor)
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeText, badge.ForeColor)
+            End Using
+
+            Using reupdate As New FormWhatsNew(hasUpdate:=True, latestVersion:="3.4.3", alreadyChecked:=True, checkSucceeded:=True, isRepublish:=True)
+                reupdate.CreateControl()
+                reupdate.PerformLayout()
+                Dim badge = FieldVal(Of Label)(reupdate, "lblStatusBadge")
+                Assert.AreEqual("Re-update Available (v3.4.3)", badge.Text)
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeReceivedBg, badge.BackColor)
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeText, badge.ForeColor)
+                Assert.IsTrue(badge.Width >= badge.PreferredWidth, "Re-update badge must size wide enough to avoid clipping text.")
             End Using
         End Sub
 

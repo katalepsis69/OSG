@@ -20,19 +20,25 @@ Namespace BTA_OSG
         ''' has been idle past the limit. Until this existed the TimeoutMinutes setting had
         ''' no caller and sessions lived until manual logout.
         ''' </summary>
+        Private Sub RecordSessionLogout(Optional actionType As String = "LOGOUT", Optional description As String = "User logged out.")
+            If CurrentUser Is Nothing Then Return
+            Dim who As String = ""
+            Dim whoId As Integer = CurrentStaffUserId()
+            Try
+                who = CurrentUser("FullName").ToString()
+            Catch
+            End Try
+            EmbeddedDB.LogAudit(who, description, userId:=whoId, actionType:=actionType)
+        End Sub
+
         Private Sub EnforceSessionTimeout()
             If CurrentUser Is Nothing OrElse Me.IsDisposed Then Return
             Dim timeoutMinutes = AppSettings.Instance.SessionSettings.TimeoutMinutes
             If timeoutMinutes <= 0 Then Return
             If UiActivityMonitor.Instance.IdleSeconds < timeoutMinutes * 60 Then Return
 
-            Dim who As String = "Unknown Staff"
-            Try
-                who = CurrentUser("FullName").ToString()
-            Catch
-            End Try
-            EmbeddedDB.LogAudit(who, String.Format("Session ended automatically after {0} minutes of inactivity.", timeoutMinutes), userId:=0, actionType:="SESSION_TIMEOUT")
-            AuthenticateUser("")
+            RecordSessionLogout("SESSION_TIMEOUT", String.Format("Session ended automatically after {0} minutes of inactivity.", timeoutMinutes))
+            ClearAuthenticatedSession()
             lblStatusMessage.Text = String.Format("Session timed out after {0} minutes of inactivity. Tap your RFID card to sign in again.", timeoutMinutes)
         End Sub
         ''' <summary>
@@ -55,6 +61,7 @@ Namespace BTA_OSG
                 CurrentUser = match(0)
             Else
                 System.Diagnostics.Trace.WriteLine("Session badge " & uid & " is not in the mirrored user list; ending the session view.")
+                RecordSessionLogout("LOGOUT", "Session ended: badge is no longer active in the user registry.")
                 CurrentUser = Nothing
                 lblUserBadge.Text = "[ RFID Logged Out: Access Restricted ]"
                 lblUserBadge.ForeColor = CivicCalmTheme.ColorDanger
@@ -97,25 +104,32 @@ Namespace BTA_OSG
             End Using
         End Sub
 
+        Private Sub ClearAuthenticatedSession()
+            CurrentUser = Nothing
+            lblUserBadge.Text = "[ RFID Logged Out: Access Restricted ]"
+            lblUserBadge.ForeColor = CivicCalmTheme.ColorDanger
+            lblStatusMessage.Text = "User logged out."
+            If cmbDashSection IsNot Nothing Then
+                cmbDashSection.Enabled = True
+                cmbDashSection.SelectedIndex = 0
+            End If
+            UpdateAuthChrome()
+            PopulateStaffDropdowns()
+            RefreshActiveTabGrid()
+            TriggerAuthAuditSync()
+        End Sub
+
+        Private Sub TriggerAuthAuditSync()
+            If Program.IsDatabaseConnected AndAlso Not Me.IsDisposed AndAlso Me.IsHandleCreated Then
+                Dim syncTask = RunSqlSyncAsync()
+            End If
+        End Sub
+
         Public Sub AuthenticateUser(uid As String, Optional simulated As Boolean = False)
             If String.IsNullOrEmpty(uid) Then
-                If CurrentUser IsNot Nothing Then
-                    Dim who As String = ""
-                    Dim whoId As Integer = CurrentStaffUserId()
-                    Try
-                        who = CurrentUser("FullName").ToString()
-                    Catch
-                    End Try
-                    EmbeddedDB.LogAudit(who, "User logged out.", userId:=whoId, actionType:="LOGOUT")
-                End If
-                CurrentUser = Nothing
-                lblUserBadge.Text = "[ RFID Logged Out: Access Restricted ]"
-                lblUserBadge.ForeColor = CivicCalmTheme.ColorDanger
-                lblStatusMessage.Text = "User logged out."
-                If cmbDashSection IsNot Nothing Then
-                    cmbDashSection.Enabled = True
-                    cmbDashSection.SelectedIndex = 0
-                End If
+                RecordSessionLogout("LOGOUT", "User logged out.")
+                ClearAuthenticatedSession()
+                Return
             Else
                 Dim maskedUid As String = EmbeddedDB.MaskUid(uid)
                 Dim user = EmbeddedDB.AuthenticateRFID(uid)
@@ -133,6 +147,7 @@ Namespace BTA_OSG
             UpdateAuthChrome()
             PopulateStaffDropdowns()
             RefreshActiveTabGrid()
+            TriggerAuthAuditSync()
         End Sub
 
         ''' <summary>The recognized-badge path: the locked-account refusal first (a locked
@@ -157,6 +172,9 @@ Namespace BTA_OSG
                 lblStatusMessage.ForeColor = CivicCalmTheme.ColorDanger
                 Return False
             End If
+            If CurrentUser IsNot Nothing AndAlso CurrentStaffUserId() <> resolvedUserId Then
+                RecordSessionLogout("LOGOUT", "User logged out (badge switched).")
+            End If
             CurrentUser = user
             Dim role = user("Role").ToString()
             Dim office = If(user.Table.Columns.Contains("Office") AndAlso Not IsDBNull(user("Office")), user("Office").ToString(), "")
@@ -169,7 +187,7 @@ Namespace BTA_OSG
             lblStatusMessage.ForeColor = CivicCalmTheme.ColorInk
             EmbeddedDB.LogAudit(user("FullName").ToString(), If(simulated,
                 "On-screen badge selection authenticated [Card: " & maskedUid & "] (no reader tap)",
-                "RFID Badge Tap Authenticated [Card: " & maskedUid & "]"), actionType:="LOGIN_SUCCESS")
+                "RFID Badge Tap Authenticated [Card: " & maskedUid & "]"), userId:=resolvedUserId, actionType:="LOGIN_SUCCESS")
 
             ' Successful tap clears the SQL-side failed tap counter so the per-user
             ' lockout (tbl_Users.FailedTapCount) tracks live state, not stale counts.

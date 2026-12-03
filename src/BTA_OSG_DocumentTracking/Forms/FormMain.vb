@@ -75,6 +75,8 @@ Namespace BTA_OSG
         Private lblTitle As Label
         Private lblUserBadge As Label
         Private btnCheckUpdate As Button
+        Private _hasAvailableUpdate As Boolean
+        Private _availableUpdateVersion As String = ""
         Private btnScanRFID As Button
         Private btnLogout As Button
         Private btnRevokeCard As Button
@@ -213,6 +215,7 @@ Namespace BTA_OSG
             AddHandler Me.Shown, Async Sub()
                                      If Program.IsDatabaseConnected Then Await RunSqlSyncAsync()
                                      RefreshActiveTabGrid()
+                                     CheckForUpdatesOnStartupAsync()
                                      If AppSettings.Instance.PortalSettings.PortalEnabled Then OnPortalPollTick()
                                      ShowRFIDLoginDialog()
 
@@ -474,6 +477,10 @@ Namespace BTA_OSG
         End Sub
 
         Protected Overrides Sub OnFormClosing(e As FormClosingEventArgs)
+            If CurrentUser IsNot Nothing Then
+                RecordSessionLogout("LOGOUT", "User logged out (application closed).")
+                CurrentUser = Nothing
+            End If
             SaveWindowBounds()
             SaveDashboardUiState()
             ' Flush deferred embedded-store writes (mutations batch via EmbeddedDB.MarkDirty).

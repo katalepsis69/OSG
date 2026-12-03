@@ -150,15 +150,14 @@ Namespace BTA_OSG
         End Sub
 
         Friend Function OfficeHistoryForRouting() As List(Of String)
-            ' Destination and origin history cover the two route-dialog fields clerks
-            ' actually retype; one combined list keeps the autocomplete simple.
+            ' Only suggest internal routing destinations: OriginatingOffice carries external
+            ' citizen/agency senders ("Name (email)"), which do not belong in To Office.
             Dim offices As New List(Of String)()
             Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             For Each v As String In DistinctDocumentColumn("DestinationOffice")
-                If seen.Add(v) Then offices.Add(v)
-            Next
-            For Each v As String In DistinctDocumentColumn("OriginatingOffice")
-                If seen.Add(v) Then offices.Add(v)
+                If Not String.IsNullOrWhiteSpace(v) AndAlso Not v.Contains("@"c) AndAlso seen.Add(v) Then
+                    offices.Add(v)
+                End If
             Next
             Return offices
         End Function
@@ -170,7 +169,9 @@ Namespace BTA_OSG
         ''' </summary>
         Friend Function LastRoutedOfficeFor(docId As Integer) As String
             Dim logs = EmbeddedDB.GetRoutingLogsForDocument(docId)
-            Return If(logs.Count > 0, logs(logs.Count - 1).ToOffice, "")
+            If logs.Count = 0 Then Return ""
+            Dim lastOffice = If(logs(logs.Count - 1).ToOffice, "")
+            Return If(lastOffice.Contains("@"c), "", lastOffice)
         End Function
 
         Private Sub SaveDashboardUiState()

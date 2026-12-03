@@ -249,38 +249,33 @@ Namespace BTA_OSG
 
             btnCheckUpdate = New Button With {
                 .Name = "btnNav_WhatsNew",
-                .Text = "What's New",
-                .AccessibleName = "What's New and Updates",
                 .Dock = DockStyle.Fill,
                 .FlatStyle = FlatStyle.Flat,
-                .Font = CivicCalmTheme.FontBody,
-                .TextAlign = ContentAlignment.MiddleLeft,
-                .Cursor = Cursors.Hand,
+                .AutoEllipsis = True,
                 .UseMnemonic = False,
-                .ForeColor = CivicCalmTheme.ColorInk,
-                .BackColor = CivicCalmTheme.ColorSurface,
-                .Image = AppAssets.GetIcon("sparkle", 18, CivicCalmTheme.ColorInkMuted),
-                .ImageAlign = ContentAlignment.MiddleLeft,
-                .TextImageRelation = TextImageRelation.ImageBeforeText,
-                .Padding = New Padding(8, 0, 4, 0)
+                .TextAlign = ContentAlignment.MiddleLeft,
+                .Cursor = Cursors.Hand
             }
             btnCheckUpdate.FlatAppearance.BorderSize = 1
-            btnCheckUpdate.FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
-            btnCheckUpdate.FlatAppearance.MouseOverBackColor = CivicCalmTheme.ColorWell
+            RefreshWhatsNewButtonState()
             AddHandler btnCheckUpdate.Click, Async Sub()
                 btnCheckUpdate.Enabled = False
                 If Not _sidebarCollapsed Then btnCheckUpdate.Text = "Checking..."
                 tipNav.SetToolTip(btnCheckUpdate, "Checking for updates...")
                 Try
-                    Await AppUpdateService.CheckAndApplyUpdateAsync(Me, Sub()
-                        btnCheckUpdate.Text = If(_sidebarCollapsed, "", "What's New")
-                        btnCheckUpdate.Enabled = True
-                        tipNav.SetToolTip(btnCheckUpdate, If(_sidebarCollapsed, "What's New & Updates", Nothing))
-                    End Sub)
+                    Await AppUpdateService.CheckAndApplyUpdateAsync(Me,
+                        onChecked:=Sub()
+                                       btnCheckUpdate.Enabled = True
+                                       RefreshWhatsNewButtonState()
+                                   End Sub,
+                        onUpdateResult:=Sub(info)
+                                            If info IsNot Nothing AndAlso info.Success Then
+                                                ApplyUpdateAvailableIndicator(info.HasUpdate, info.LatestVersion)
+                                            End If
+                                        End Sub)
                 Finally
-                    btnCheckUpdate.Text = If(_sidebarCollapsed, "", "What's New")
                     btnCheckUpdate.Enabled = True
-                    tipNav.SetToolTip(btnCheckUpdate, If(_sidebarCollapsed, "What's New & Updates", Nothing))
+                    RefreshWhatsNewButtonState()
                 End Try
             End Sub
             pnlSidebarFooter.Controls.Add(btnCheckUpdate)
@@ -331,11 +326,7 @@ Namespace BTA_OSG
                     If btnCheckUpdate.Parent IsNot Nothing Then
                         btnCheckUpdate.Parent.Padding = If(_sidebarCollapsed, New Padding(0, 6, 0, 0), New Padding(0, 6, 4, 0))
                     End If
-                    btnCheckUpdate.Text = If(_sidebarCollapsed, "", "What's New")
-                    btnCheckUpdate.ImageAlign = If(_sidebarCollapsed, ContentAlignment.MiddleCenter, ContentAlignment.MiddleLeft)
-                    btnCheckUpdate.TextImageRelation = If(_sidebarCollapsed, TextImageRelation.Overlay, TextImageRelation.ImageBeforeText)
-                    btnCheckUpdate.Padding = If(_sidebarCollapsed, New Padding(0), New Padding(8, 0, 4, 0))
-                    tipNav.SetToolTip(btnCheckUpdate, If(_sidebarCollapsed, "What's New & Updates", Nothing))
+                    RefreshWhatsNewButtonState()
                 End If
                 UpdateRegistryNavBadge()
                 UpdatePortalNavBadge()
@@ -696,5 +687,61 @@ Namespace BTA_OSG
             parent.Controls.Add(lbl)
             Return lbl
         End Function
+
+        Friend Sub ApplyUpdateAvailableIndicator(hasUpdate As Boolean, Optional latestVersion As String = "")
+            _hasAvailableUpdate = hasUpdate
+            _availableUpdateVersion = If(hasUpdate, If(latestVersion, "").Trim(), "")
+            RefreshWhatsNewButtonState()
+        End Sub
+
+        Private Sub RefreshWhatsNewButtonState()
+            If btnCheckUpdate Is Nothing OrElse btnCheckUpdate.IsDisposed Then Return
+
+            Dim tagLabel = AppUpdateService.FormatTagLabel(_availableUpdateVersion)
+            If _hasAvailableUpdate Then
+                btnCheckUpdate.BackColor = CivicCalmTheme.ColorBadgeReceivedBg
+                btnCheckUpdate.ForeColor = CivicCalmTheme.ColorBadgeText
+                btnCheckUpdate.Font = CivicCalmTheme.FontFieldLabel
+                btnCheckUpdate.FlatAppearance.BorderColor = CivicCalmTheme.ColorBadgeReceivedBg
+                btnCheckUpdate.FlatAppearance.MouseOverBackColor = CivicCalmTheme.ColorWarning
+                btnCheckUpdate.Image = AppAssets.GetIcon("sparkle", 18, CivicCalmTheme.ColorBadgeText)
+                btnCheckUpdate.Text = If(_sidebarCollapsed, "", If(String.IsNullOrWhiteSpace(tagLabel), "Update Ready", $"Update {tagLabel}"))
+                btnCheckUpdate.AccessibleName = If(String.IsNullOrWhiteSpace(tagLabel), "What's New - Update Available", $"What's New - Update Available ({tagLabel})")
+                tipNav.SetToolTip(btnCheckUpdate, If(String.IsNullOrWhiteSpace(tagLabel), "Update available. Click to review and install.", $"Update available ({tagLabel}). Click to review and install."))
+            Else
+                btnCheckUpdate.BackColor = CivicCalmTheme.ColorSurface
+                btnCheckUpdate.ForeColor = CivicCalmTheme.ColorInk
+                btnCheckUpdate.Font = CivicCalmTheme.FontBody
+                btnCheckUpdate.FlatAppearance.BorderColor = CivicCalmTheme.ColorBorder
+                btnCheckUpdate.FlatAppearance.MouseOverBackColor = CivicCalmTheme.ColorWell
+                btnCheckUpdate.Image = AppAssets.GetIcon("sparkle", 18, CivicCalmTheme.ColorInkMuted)
+                btnCheckUpdate.Text = If(_sidebarCollapsed, "", "What's New")
+                btnCheckUpdate.AccessibleName = "What's New and Updates"
+                tipNav.SetToolTip(btnCheckUpdate, If(_sidebarCollapsed, "What's New & Updates", Nothing))
+            End If
+
+            btnCheckUpdate.ImageAlign = If(_sidebarCollapsed, ContentAlignment.MiddleCenter, ContentAlignment.MiddleLeft)
+            btnCheckUpdate.TextImageRelation = If(_sidebarCollapsed, TextImageRelation.Overlay, TextImageRelation.ImageBeforeText)
+            btnCheckUpdate.Padding = If(_sidebarCollapsed, New Padding(0), New Padding(8, 0, 4, 0))
+        End Sub
+
+        Private Async Sub CheckForUpdatesOnStartupAsync()
+            Try
+                Dim info = Await AppUpdateService.CheckUpdateInfoAsync()
+                If info Is Nothing OrElse Not info.Success OrElse Me.IsDisposed Then Return
+                Dim apply As Action = Sub()
+                                          If Not Me.IsDisposed Then
+                                              ApplyUpdateAvailableIndicator(info.HasUpdate, info.LatestVersion)
+                                          End If
+                                      End Sub
+                If Me.InvokeRequired Then
+                    Me.Invoke(apply)
+                Else
+                    apply()
+                End If
+            Catch
+                ' Startup update check is best-effort and stays silent when offline.
+            End Try
+        End Sub
     End Class
 End Namespace

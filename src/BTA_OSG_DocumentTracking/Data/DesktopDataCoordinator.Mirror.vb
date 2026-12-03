@@ -230,11 +230,12 @@ Namespace BTA_OSG
                     ' The audit trail is append-only; mirror the newest 1000 events in chronological order.
                     Return "SELECT CONVERT(INT, a.AuditID) AS AuditID, " &
                            "ISNULL(a.FullNameSnapshot, ISNULL(a.UsernameSnapshot, 'SYSTEM')) AS UserName, " &
-                           "a.ActionType + CASE WHEN a.EntityType IS NULL THEN '' ELSE ' ' + a.EntityType END + " &
-                           "CASE WHEN a.EntityID IS NULL THEN '' ELSE ' #' + a.EntityID END + " &
-                           "CASE WHEN a.ActionType = 'DOCUMENT_VOIDED' AND a.DocumentCode IS NOT NULL THEN ' [' + a.DocumentCode + ']' ELSE '' END + " &
-                           "CASE WHEN a.ActionType = 'DOCUMENT_VOIDED' AND ISJSON(a.NewValuesJson) = 1 " &
-                           "THEN ' | ' + ISNULL(JSON_VALUE(a.NewValuesJson, '$.VoidReason'), '') ELSE '' END AS ActionDescription, " &
+                           "a.ActionType, " &
+                           "CASE WHEN a.ActionType = 'DOCUMENT_VOIDED' AND a.DocumentCode IS NOT NULL " &
+                           "THEN a.ActionType + ' ' + ISNULL(a.EntityType, '') + CASE WHEN a.EntityID IS NULL THEN '' ELSE ' #' + a.EntityID END + ' [' + a.DocumentCode + ']' + CASE WHEN ISJSON(a.NewValuesJson) = 1 THEN ' | ' + ISNULL(JSON_VALUE(a.NewValuesJson, '$.VoidReason'), '') ELSE '' END " &
+                           "WHEN a.NewValuesJson IS NOT NULL AND LEFT(LTRIM(a.NewValuesJson), 1) NOT IN ('{', '[') " &
+                           "THEN a.NewValuesJson " &
+                           "ELSE a.ActionType + CASE WHEN a.EntityType IS NULL THEN '' ELSE ' ' + a.EntityType END + CASE WHEN a.EntityID IS NULL THEN '' ELSE ' #' + a.EntityID END END AS ActionDescription, " &
                            "CONVERT(varchar(19), a.EventAtUTC, 120) AS Timestamp " &
                            "FROM dbo.tbl_AuditTrail a " &
                            "WHERE a.AuditID > (SELECT ISNULL(MAX(AuditID), 0) FROM dbo.tbl_AuditTrail) - 1000 " &

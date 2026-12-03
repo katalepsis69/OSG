@@ -164,6 +164,38 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
+        Public Sub FormMain_RfidLogoutAndBadgeSwitch_WriteLogoutAudit_AndSqlMirrorPreservesActionType()
+            Using form As New FormMain()
+                EmbeddedDB.ResetTerminalLockout()
+                EmbeddedDB.AddUser("UILOGOUT1", "Logout User One", "Records Section", "Records Section")
+                EmbeddedDB.AddUser("UILOGOUT2", "Logout User Two", "Secretary-General", "Office of the Secretary-General")
+                Try
+                    form.AuthenticateUser("UILOGOUT1")
+                    form.AuthenticateUser("UILOGOUT2")
+                    form.AuthenticateUser("")
+
+                    Dim dtAudit = EmbeddedDB.DataSet.Tables("AuditTrail")
+                    Dim user1Logouts = dtAudit.Select("UserName = 'Logout User One' AND ActionType = 'LOGOUT'")
+                    Dim user2Logouts = dtAudit.Select("UserName = 'Logout User Two' AND ActionType = 'LOGOUT'")
+                    Assert.IsTrue(user1Logouts.Length >= 1, "Switching badges must log LOGOUT for the outgoing RFID user.")
+                    Assert.IsTrue(user2Logouts.Length >= 1, "Explicit logout must log LOGOUT for the active RFID user.")
+
+                    Dim auditSql = DesktopDataCoordinator.SqlFor("AuditTrail")
+                    Assert.IsTrue(auditSql.Contains("a.ActionType"), "Mirrored AuditTrail SQL must select ActionType so LOGOUT badges and filters work in SQL mode.")
+                    Assert.IsTrue(auditSql.Contains("a.NewValuesJson"), "Mirrored AuditTrail SQL must preserve plain-text audit descriptions.")
+                Finally
+                    For Each r As DataRow In EmbeddedDB.DataSet.Tables("Users").Select("FullName IN ('Logout User One', 'Logout User Two')")
+                        r.Delete()
+                    Next
+                    For Each r As DataRow In EmbeddedDB.DataSet.Tables("AuditTrail").Select("UserName IN ('Logout User One', 'Logout User Two')")
+                        r.Delete()
+                    Next
+                    EmbeddedDB.Save()
+                End Try
+            End Using
+        End Sub
+
+        <TestMethod>
         Public Sub FormMain_DashboardToolbar_AndEmptyState_AreAlignedAndConnected()
             EmbeddedDB.Initialize()
             Using form As New FormMain()
@@ -635,6 +667,7 @@ Namespace BTA_OSG.Tests
             End Using
 
             Using preview As New RoutingSlipPreviewForm(service, doc.DocCode)
+                Assert.IsFalse(preview.MinimizeBox, "Modal preview dialog must disable MinimizeBox so minimizing it cannot minimize FormMain.")
                 Assert.IsNotNull(GetButtonByText(preview, "Zoom &Out"))
                 Assert.IsNotNull(GetButtonByText(preview, "Zoom &In"))
                 Assert.IsNotNull(GetButtonByText(preview, "&Fit Width"))
@@ -665,6 +698,25 @@ Namespace BTA_OSG.Tests
                     Assert.AreEqual("Log Routing Step for 2 Documents", bulkDlg.Text)
                     Assert.AreEqual("(each document's current section desk)", FieldVal(Of TextBox)(bulkDlg, "txtFrom").Text)
                 End Using
+
+                Using mainFrm As New FormMain()
+                    Dim portalDocId = EmbeddedDB.AddDocument("RTE-PORTAL-1", "Regular Communication", "Portal Doc",
+                                                             "HALELE (usopcjfairoz@gmail.com)", "Office of the Secretary-General", "CAB-1", "S-1", "BOX-1", "",
+                                                             "FOR_REVIEW", "Staff", "INCOMING", "Travel Section")
+                    Try
+                        Dim history = mainFrm.OfficeHistoryForRouting()
+                        Assert.IsFalse(history.Contains("HALELE (usopcjfairoz@gmail.com)"),
+                                       "External requester OriginatingOffice must never appear in To Office suggestions.")
+                        Assert.IsTrue(history.Contains("Office of the Secretary-General"),
+                                      "DestinationOffice history should still be suggested.")
+                    Finally
+                        For Each tableName In {"Documents", "RoutingLogs", "Movements"}
+                            For Each r As DataRow In EmbeddedDB.DataSet.Tables(tableName).Select("DocumentID = " & portalDocId)
+                                r.Delete()
+                            Next
+                        Next
+                    End Try
+                End Using
             Finally
                 For Each tableName In {"Documents", "RoutingLogs", "Movements"}
                     For Each r As DataRow In EmbeddedDB.DataSet.Tables(tableName).Select("DocumentID = " & docId)
@@ -687,6 +739,7 @@ Namespace BTA_OSG.Tests
                 Try
                     mainFrm.AuthenticateUser("UIDETAIL1")
                     Using detail As New FormDocumentDetail(docId, mainFrm)
+                        Assert.IsFalse(detail.MinimizeBox, "Modal Document Details dialog must disable MinimizeBox so minimizing it cannot minimize the whole app.")
                         Dim pill = FieldVal(Of Label)(detail, "lblHeaderPill")
                         Assert.AreEqual("For Review", pill.Text)
                         Assert.AreEqual(CivicCalmTheme.ColorBadgeReviewBg, pill.BackColor)
@@ -984,6 +1037,48 @@ Namespace BTA_OSG.Tests
                     Next
                     EmbeddedDB.Save()
                 End Try
+            End Using
+        End Sub
+
+        <TestMethod>
+        Public Sub FormMain_WhatsNewButton_LightsUpOnUpdateAvailable_AndRestoresWhenCleared()
+            Using form As New FormMain()
+                form.Size = New Size(1380, 850)
+                Dim whatsNew = form.Controls.Find("btnNav_WhatsNew", True).OfType(Of Button)().FirstOrDefault()
+                Dim toggle = FieldVal(Of Button)(form, "btnNavToggle")
+                Dim tipNav = FieldVal(Of ToolTip)(form, "tipNav")
+                Assert.IsNotNull(whatsNew)
+                Assert.IsNotNull(toggle)
+                Assert.IsNotNull(tipNav)
+
+                Assert.AreEqual(CivicCalmTheme.ColorSurface, whatsNew.BackColor)
+                Assert.AreEqual(CivicCalmTheme.ColorInk, whatsNew.ForeColor)
+                Assert.AreEqual("What's New", whatsNew.Text)
+
+                InvokeMethod(form, "ApplyUpdateAvailableIndicator", True, "v3.4.3")
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeReceivedBg, whatsNew.BackColor, "Lit What's New button must use semantic amber-ochre badge background")
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeText, whatsNew.ForeColor, "Lit What's New button must keep AAA white text contrast")
+                Assert.AreEqual("Update v3.4.3", whatsNew.Text)
+                Assert.IsTrue(whatsNew.AccessibleName.Contains("v3.4.3"))
+                Assert.IsTrue(tipNav.GetToolTip(whatsNew).Contains("v3.4.3"))
+
+                ' Collapsed sidebar keeps lit background and tooltip while hiding text label
+                RaiseClick(toggle)
+                Assert.AreEqual("", whatsNew.Text)
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeReceivedBg, whatsNew.BackColor)
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeText, whatsNew.ForeColor)
+                Assert.IsTrue(tipNav.GetToolTip(whatsNew).Contains("v3.4.3"))
+
+                ' Expanding restores the lit update label
+                RaiseClick(toggle)
+                Assert.AreEqual("Update v3.4.3", whatsNew.Text)
+                Assert.AreEqual(CivicCalmTheme.ColorBadgeReceivedBg, whatsNew.BackColor)
+
+                ' Clearing update indicator restores calm surface styling
+                InvokeMethod(form, "ApplyUpdateAvailableIndicator", False, "")
+                Assert.AreEqual(CivicCalmTheme.ColorSurface, whatsNew.BackColor)
+                Assert.AreEqual(CivicCalmTheme.ColorInk, whatsNew.ForeColor)
+                Assert.AreEqual("What's New", whatsNew.Text)
             End Using
         End Sub
 

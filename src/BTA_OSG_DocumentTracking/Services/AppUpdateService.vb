@@ -534,9 +534,10 @@ Namespace BTA_OSG
             Return lines.ToString()
         End Function
 
-        Public Async Function CheckAndApplyUpdateAsync(ownerForm As Form, Optional onChecked As Action = Nothing) As Task
+        Public Async Function CheckAndApplyUpdateAsync(ownerForm As Form, Optional onChecked As Action = Nothing, Optional onUpdateResult As Action(Of UpdateInfo) = Nothing) As Task
             Dim info = Await CheckUpdateInfoAsync().ConfigureAwait(True)
             If onChecked IsNot Nothing Then onChecked()
+            If onUpdateResult IsNot Nothing Then onUpdateResult(info)
             Using dlg As New FormWhatsNew(info.HasUpdate, info.LatestVersion, info.DownloadUrl, info.ReleaseNotes, info.PublishedAt, alreadyChecked:=True, checkSucceeded:=info.Success)
                 dlg.ShowDialog(ownerForm)
             End Using

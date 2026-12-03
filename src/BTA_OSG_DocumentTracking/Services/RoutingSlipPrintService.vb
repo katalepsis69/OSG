@@ -355,6 +355,7 @@ Namespace BTA_OSG
             Me.BackColor = CivicCalmTheme.ColorCanvas
             Me.Size = New Size(1000, 800)
             Me.MinimumSize = New Size(760, 560)
+            Me.MinimizeBox = False
             Me.StartPosition = FormStartPosition.CenterParent
             Me.KeyPreview = True
 

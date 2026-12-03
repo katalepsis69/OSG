@@ -93,6 +93,7 @@ Namespace BTA_OSG
             Me.Text = String.Format("Document Details & Specifications : [{0}] {1}", DocRow("DocCode"), DocRow("Title"))
             Me.Size = New Size(1180, 820)
             Me.MinimumSize = New Size(980, 680)
+            Me.MinimizeBox = False
             Me.StartPosition = FormStartPosition.CenterParent
             Me.Font = CivicCalmTheme.FontBody
             Me.BackColor = CivicCalmTheme.ColorCanvas

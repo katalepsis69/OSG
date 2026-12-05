@@ -9,6 +9,7 @@ require_once __DIR__ . '/../lib/db.php';
 require_once __DIR__ . '/../lib/mail.php';
 require_once __DIR__ . '/../lib/ratelimit.php';
 require_once __DIR__ . '/../lib/session.php';
+require_once __DIR__ . '/../lib/intake_validation.php';
 portal_session_start();
 
 $errors = [];
@@ -16,9 +17,13 @@ $formData = [
     'full_name' => '',
     'email' => '',
     'phone' => '',
-    'gender' => 'Prefer not to say',
-    'category' => 'COMM',
+    'gender' => '',
+    'submitter_type' => 'individual',
+    'organization_name' => '',
+    'category' => '',
+    'subcategory' => '',
     'document_title' => '',
+    'description' => '',
     'consent' => ''
 ];
 
@@ -31,8 +36,22 @@ $allowedCategories = [
 
 $allowedGenders = [
     'Male' => 'Male',
-    'Female' => 'Female',
-    'Prefer not to say' => 'Prefer not to say'
+    'Female' => 'Female'
+];
+
+$fieldErrors = $fieldErrors ?? [];
+function osg_field_error(array $fieldErrors, string $key): string
+{
+    if (!isset($fieldErrors[$key])) return '';
+    return '<p class="portal-error-text" role="alert">' . htmlspecialchars((string)$fieldErrors[$key], ENT_QUOTES, 'UTF-8') . '</p>';
+}
+
+$allowedSubcategories = osg_intake_subcategories();
+$subcategoryLabels = [
+    'COMM_GENERAL' => 'General correspondence', 'COMM_INFO_REQUEST' => 'Information request', 'COMM_ASSISTANCE' => 'Assistance request', 'COMM_INVITATION' => 'Invitation', 'COMM_FEEDBACK' => 'Feedback', 'COMM_OTHER' => 'Other communication',
+    'LEG_OPINION' => 'Legal opinion request', 'LEG_BILL_PROPOSAL' => 'Bill or legislative proposal', 'LEG_RESOLUTION' => 'Resolution', 'LEG_POSITION' => 'Position paper', 'LEG_SUPPORTING' => 'Supporting legal document', 'LEG_OTHER' => 'Other legal or legislative matter',
+    'FIN_BUDGET' => 'Budget proposal', 'FIN_ALLOCATION' => 'Fund allocation', 'FIN_REPORT' => 'Financial report', 'FIN_BILLING' => 'Billing or payment request', 'FIN_LIQUIDATION' => 'Liquidation', 'FIN_OTHER' => 'Other financial matter',
+    'TO_SPECIAL_ORDER' => 'Special order', 'TO_TRAVEL_AUTHORITY' => 'Travel authority', 'TO_ITINERARY' => 'Travel itinerary', 'TO_DESIGNATION' => 'Designation order', 'TO_COMPLETION' => 'Travel completion report', 'TO_OTHER' => 'Other order or travel matter'
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -56,46 +75,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // 2. Extract and sanitize input
     $formData['full_name'] = trim((string)($_POST['full_name'] ?? ''));
-    $formData['gender'] = trim((string)($_POST['gender'] ?? 'Prefer not to say'));
+    $formData['gender'] = trim((string)($_POST['gender'] ?? ''));
     $formData['email'] = trim((string)($_POST['email'] ?? ''));
     $formData['phone'] = trim((string)($_POST['phone'] ?? ''));
-    $formData['category'] = trim((string)($_POST['category'] ?? 'COMM'));
+    $formData['submitter_type'] = trim((string)($_POST['submitter_type'] ?? ''));
+    $formData['organization_name'] = trim((string)($_POST['organization_name'] ?? ''));
+    $formData['category'] = trim((string)($_POST['category'] ?? ''));
+    $formData['subcategory'] = trim((string)($_POST['subcategory'] ?? ''));
     $formData['document_title'] = trim((string)($_POST['document_title'] ?? ''));
-    $formData['consent'] = isset($_POST['privacy_consent']) ? '1' : '';
+    $formData['description'] = trim((string)($_POST['description'] ?? ''));
+    $formData['consent'] = (($_POST['privacy_consent'] ?? '') === '1') ? '1' : '';
+    $formData['privacy_consent'] = $formData['consent'];
 
-    // 3. Validation
-    if ($formData['full_name'] === '' || mb_strlen($formData['full_name']) > 150) {
-        $errors[] = 'Please enter your full name (maximum 150 characters).';
-    }
-
-    if (!array_key_exists($formData['gender'], $allowedGenders)) {
-        $errors[] = 'Please select a valid gender option.';
-    }
-
-    if (!filter_var($formData['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($formData['email']) > 190) {
-        $errors[] = 'Please enter a valid email address.';
-    }
-
-    // Standard Philippine phone number validation (e.g. 0917 123 4567 or +63 917 123 4567)
-    $cleanPhone = preg_replace('/[\s\-]/', '', $formData['phone']);
-    if (str_starts_with($cleanPhone, '639') && strlen($cleanPhone) === 12) {
-        $cleanPhone = '+' . $cleanPhone;
-    }
-    if (!preg_match('/^(09\d{9}|\+639\d{9})$/', $cleanPhone)) {
-        $errors[] = 'Please enter a valid Philippine mobile number (e.g. 0917 123 4567 or +63 917 123 4567).';
-    }
-
-    if (!array_key_exists($formData['category'], $allowedCategories)) {
-        $errors[] = 'Please select a valid document category.';
-    }
-
-    if ($formData['document_title'] === '' || mb_strlen($formData['document_title']) > 255) {
-        $errors[] = 'Please enter the document title or subject (maximum 255 characters).';
-    }
-
-    if ($formData['consent'] !== '1') {
-        $errors[] = 'You must agree to the Data Privacy Act (RA 10173) consent statement.';
-    }
+    // 3. Validate against one server-side category and input contract.
+    $validation = osg_validate_intake($formData);
+    $cleanPhone = $validation['phone'];
+    $formData['organization_name'] = $validation['organization_name'];
+    $fieldErrors = $validation['errors'];
+    $errors = array_merge($errors, array_values($validation['errors']));
 
     // 4. Rate limiting: Check recent unverified pending submissions from this email (max 5 per hour)
     if (empty($errors)) {
@@ -128,8 +125,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Insert pending submission
             $subStmt = $pdo->prepare(
-                'INSERT INTO pending_submissions (id, full_name, email, phone, gender, document_title, category, status, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, \'pending\', NOW())'
+                'INSERT INTO pending_submissions (id, full_name, email, phone, gender, submitter_type, organization_name, document_title, category, subcategory, description, status, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', NOW())'
             );
             $subStmt->execute([
                 $submissionId,
@@ -137,8 +134,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $formData['email'],
                 $cleanPhone,
                 $formData['gender'],
+                $formData['submitter_type'],
+                $formData['organization_name'] ?: null,
                 $formData['document_title'],
-                $formData['category']
+                $formData['category'],
+                $formData['subcategory'],
+                $formData['description']
             ]);
 
             // Insert OTP record valid for 10 minutes
@@ -315,22 +316,42 @@ $activePage = 'index';
                                    value="<?= htmlspecialchars($formData['full_name'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="e.g. Juan Dela Cruz">
                             <p class="portal-help-text" id="full_name_help">Individual submitting the document or representing an organization.</p>
+                            <?= osg_field_error($fieldErrors, 'full_name') ?>
                         </div>
                     </div>
 
                     <div class="portal-col-6">
                         <div class="portal-form-group">
                             <label class="portal-label" for="gender">
-                                Requester Gender (GAD Demographic) <span class="required">*</span>
+                                Requester Gender <span class="required">*</span>
                             </label>
                             <select id="gender" name="gender" class="portal-select" required aria-describedby="gender_help">
+                                <option value="" <?= $formData['gender'] === '' ? 'selected' : '' ?>>Select gender</option>
                                 <?php foreach ($allowedGenders as $val => $lbl): ?>
                                     <option value="<?= $val ?>" <?= $formData['gender'] === $val ? 'selected' : '' ?>>
                                         <?= htmlspecialchars($lbl, ENT_QUOTES, 'UTF-8') ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <p class="portal-help-text" id="gender_help">Used for Gender and Development (GAD) compliance and statistics.</p>
+                            <p class="portal-help-text" id="gender_help">Select Male or Female.</p>
+                            <?= osg_field_error($fieldErrors, 'gender') ?>
+                        </div>
+                    </div>
+
+                    <div class="portal-col-6">
+                        <div class="portal-form-group">
+                            <label class="portal-label" for="submitter_type">Submitting as <span class="required">*</span></label>
+                            <select id="submitter_type" name="submitter_type" class="portal-select" required>
+                                <option value="individual" <?= $formData['submitter_type'] === 'individual' ? 'selected' : '' ?>>Individual</option>
+                                <option value="organization" <?= $formData['submitter_type'] === 'organization' ? 'selected' : '' ?>>Organization</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="portal-col-6" id="organization_group" <?= $formData['submitter_type'] === 'organization' ? '' : 'hidden' ?>>
+                        <div class="portal-form-group">
+                            <label class="portal-label" for="organization_name">Organization name <span class="required">*</span></label>
+                            <input type="text" id="organization_name" name="organization_name" class="portal-input" maxlength="190" value="<?= htmlspecialchars($formData['organization_name'], ENT_QUOTES, 'UTF-8') ?>" autocomplete="organization">
+                            <?= osg_field_error($fieldErrors, 'organization_name') ?>
                         </div>
                     </div>
 
@@ -345,6 +366,7 @@ $activePage = 'index';
                                    value="<?= htmlspecialchars($formData['email'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="juan.delacruz@example.com">
                             <p class="portal-help-text" id="email_help">A 6-digit verification code and official tracking receipt will be sent here.</p>
+                            <?= osg_field_error($fieldErrors, 'email') ?>
                         </div>
                     </div>
 
@@ -358,6 +380,7 @@ $activePage = 'index';
                                    value="<?= htmlspecialchars($formData['phone'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="0917 123 4567">
                             <p class="portal-help-text" id="phone_help">Philippine mobile format (e.g. 0917 123 4567 or +63 917 123 4567).</p>
+                            <?= osg_field_error($fieldErrors, 'phone') ?>
                         </div>
                     </div>
 
@@ -370,6 +393,7 @@ $activePage = 'index';
                                 Document Classification / Category <span class="required">*</span>
                             </label>
                             <select id="category" name="category" class="portal-select" required aria-describedby="category_help">
+                                <option value="" <?= $formData['category'] === '' ? 'selected' : '' ?>>Select category</option>
                                 <?php foreach ($allowedCategories as $code => $label): ?>
                                     <option value="<?= $code ?>" <?= $formData['category'] === $code ? 'selected' : '' ?>>
                                         <?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?>
@@ -379,6 +403,21 @@ $activePage = 'index';
                             <p class="portal-help-text" id="category_help">
                                 Choose COMM (General), LEG (Legal/Legislative), FIN (Financial/Budgetary), or TO (Special Orders/Travel).
                             </p>
+                            <?= osg_field_error($fieldErrors, 'category') ?>
+                        </div>
+                    </div>
+
+                    <div class="portal-col-12">
+                        <div class="portal-form-group">
+                            <label class="portal-label" for="subcategory">Specific document type <span class="required">*</span></label>
+                            <select id="subcategory" name="subcategory" class="portal-select" required>
+                                <option value="">Select a type</option>
+                                <?php foreach ($allowedSubcategories[$formData['category']] ?? [] as $subcategory): ?>
+                                    <option value="<?= htmlspecialchars($subcategory, ENT_QUOTES, 'UTF-8') ?>" <?= $formData['subcategory'] === $subcategory ? 'selected' : '' ?>><?= htmlspecialchars($subcategoryLabels[$subcategory] ?? $subcategory, ENT_QUOTES, 'UTF-8') ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <?= osg_field_error($fieldErrors, 'subcategory') ?>
+                            <noscript><p class="portal-help-text">Choose a document category and submit the form to load the matching types.</p></noscript>
                         </div>
                     </div>
 
@@ -389,10 +428,20 @@ $activePage = 'index';
                                 Document Title / Subject <span class="required">*</span>
                             </label>
                             <input type="text" id="document_title" name="document_title" class="portal-input"
-                                   maxlength="255" required aria-describedby="document_title_help"
+                                   minlength="5" maxlength="255" required aria-describedby="document_title_help"
                                    value="<?= htmlspecialchars($formData['document_title'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="e.g. Formal Request for Legal Opinion on Parliamentary Bill No. 45">
                             <p class="portal-help-text" id="document_title_help">Brief, descriptive title or subject matter of the document.</p>
+                            <?= osg_field_error($fieldErrors, 'document_title') ?>
+                        </div>
+                    </div>
+
+                    <div class="portal-col-12">
+                        <div class="portal-form-group">
+                            <label class="portal-label" for="description">Request description <span class="required">*</span></label>
+                            <textarea id="description" name="description" class="portal-textarea" minlength="30" maxlength="1000" rows="5" required aria-describedby="description_help"><?= htmlspecialchars($formData['description'], ENT_QUOTES, 'UTF-8') ?></textarea>
+                            <p class="portal-help-text" id="description_help">Describe what you are requesting and include relevant details. Use 30 to 1,000 characters.</p>
+                            <?= osg_field_error($fieldErrors, 'description') ?>
                         </div>
                     </div>
 
@@ -404,6 +453,7 @@ $activePage = 'index';
                             <label for="privacy_consent" class="portal-checkbox-label">
                                 <strong>Data Privacy Consent (RA 10173):</strong> I consent to the collection and processing of my contact information and document details solely for the purposes of public document tracking, verification, and status monitoring by the Bangsamoro Transition Authority - Office of the Secretary-General in compliance with the Data Privacy Act of 2012.
                             </label>
+                            <?= osg_field_error($fieldErrors, 'privacy_consent') ?>
                         </div>
                     </div>
 
@@ -535,6 +585,32 @@ $activePage = 'index';
             var elGender = document.getElementById('gender');
             var elEmail = document.getElementById('email');
             var elPhone = document.getElementById('phone');
+            var elOrganization = document.getElementById('organization_name');
+            var organizationGroup = document.getElementById('organization_group');
+            var submitterType = document.getElementById('submitter_type');
+            var categorySelect = document.getElementById('category');
+            var subcategorySelect = document.getElementById('subcategory');
+            var subcategoryOptions = <?= json_encode($allowedSubcategories, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            var subcategoryNames = <?= json_encode($subcategoryLabels, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+            function updateOrganizationField() {
+                var isOrganization = submitterType && submitterType.value === 'organization';
+                if (organizationGroup) organizationGroup.hidden = !isOrganization;
+                if (elOrganization) elOrganization.required = isOrganization;
+            }
+
+            function updateSubcategories(selected) {
+                if (!categorySelect || !subcategorySelect) return;
+                subcategorySelect.replaceChildren(new Option('Select a type', ''));
+                (subcategoryOptions[categorySelect.value] || []).forEach(function(code) {
+                    var option = new Option(subcategoryNames[code] || code, code);
+                    option.selected = code === selected;
+                    subcategorySelect.add(option);
+                });
+            }
+            if (submitterType) submitterType.addEventListener('change', updateOrganizationField);
+            if (categorySelect) categorySelect.addEventListener('change', function() { updateSubcategories(''); });
+            updateOrganizationField();
 
             try {
                 var rawSaved = window.localStorage.getItem(storageKey);
@@ -545,7 +621,7 @@ $activePage = 'index';
                         if (elName && elEmail && elPhone &&
                             elName.value.trim() === '' && elEmail.value.trim() === '' && elPhone.value.trim() === '') {
                             if (saved.full_name) elName.value = saved.full_name;
-                            if (elGender && saved.gender) elGender.value = saved.gender;
+                            if (elGender && (saved.gender === 'Male' || saved.gender === 'Female')) elGender.value = saved.gender;
                             if (saved.email) elEmail.value = saved.email;
                             if (saved.phone) elPhone.value = (typeof formatPhone === 'function') ? formatPhone(saved.phone) : saved.phone;
                         }
@@ -557,7 +633,7 @@ $activePage = 'index';
                 clearSavedBtn.addEventListener('click', function() {
                     try { window.localStorage.removeItem(storageKey); } catch (e) {}
                     if (elName) elName.value = '';
-                    if (elGender) elGender.value = 'Prefer not to say';
+                    if (elGender) elGender.value = '';
                     if (elEmail) elEmail.value = '';
                     if (elPhone) elPhone.value = '';
                     clearSavedBtn.hidden = true;
@@ -587,7 +663,7 @@ $activePage = 'index';
                 container.appendChild(err);
             }
 
-            ['full_name', 'email', 'phone', 'document_title', 'privacy_consent'].forEach(function(id) {
+            ['full_name', 'email', 'phone', 'organization_name', 'document_title', 'description', 'privacy_consent'].forEach(function(id) {
                 var el = document.getElementById(id);
                 if (el) {
                     el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', function() {
@@ -605,10 +681,13 @@ $activePage = 'index';
                 var email = document.getElementById('email');
                 var phone = document.getElementById('phone');
                 var docTitle = document.getElementById('document_title');
+                var description = document.getElementById('description');
+                var organizationName = document.getElementById('organization_name');
                 var consent = document.getElementById('privacy_consent');
+                var gender = document.getElementById('gender');
                 var firstInvalid = null;
 
-                [fullName, email, phone, docTitle, consent].forEach(clearFieldError);
+                [fullName, email, phone, organizationName, gender, subcategorySelect, docTitle, description, consent].forEach(clearFieldError);
 
                 if (fullName && fullName.value.trim() === '') {
                     setFieldError(fullName, 'Please enter your full name.');
@@ -625,9 +704,25 @@ $activePage = 'index';
                         firstInvalid = firstInvalid || phone;
                     }
                 }
-                if (docTitle && docTitle.value.trim() === '') {
-                    setFieldError(docTitle, 'Please enter the document title or subject.');
+                if (submitterType && submitterType.value === 'organization' && organizationName && organizationName.value.trim() === '') {
+                    setFieldError(organizationName, 'Enter the organization name.');
+                    firstInvalid = firstInvalid || organizationName;
+                }
+                if (gender && !gender.value) {
+                    setFieldError(gender, 'Select your gender.');
+                    firstInvalid = firstInvalid || gender;
+                }
+                if (subcategorySelect && !subcategorySelect.value) {
+                    setFieldError(subcategorySelect, 'Select the specific document type.');
+                    firstInvalid = firstInvalid || subcategorySelect;
+                }
+                if (docTitle && docTitle.value.trim().length < 5) {
+                    setFieldError(docTitle, 'Enter a title with at least 5 characters.');
                     firstInvalid = firstInvalid || docTitle;
+                }
+                if (description && description.value.trim().length < 30) {
+                    setFieldError(description, 'Enter a description with at least 30 characters.');
+                    firstInvalid = firstInvalid || description;
                 }
                 if (consent && !consent.checked) {
                     setFieldError(consent, 'You must agree to the Data Privacy Act (RA 10173) consent statement.');
@@ -645,7 +740,8 @@ $activePage = 'index';
                         full_name: fullName ? fullName.value.trim() : '',
                         gender: elGender ? elGender.value : 'Prefer not to say',
                         email: email ? email.value.trim() : '',
-                        phone: phone ? phone.value.trim() : ''
+                        phone: phone ? phone.value.trim() : '',
+                        organization_name: elOrganization ? elOrganization.value.trim() : ''
                     }));
                 } catch (err) {}
 

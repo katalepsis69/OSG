@@ -17,6 +17,7 @@ Namespace BTA_OSG
                 btnRequestRevision.Visible = False
                 btnResubmit.Visible = False
                 btnApprove.Visible = False
+                btnReject.Visible = False
                 btnRelease.Visible = False
                 If btnArchive IsNot Nothing Then btnArchive.Visible = False
                 If btnReopen IsNot Nothing Then btnReopen.Visible = False
@@ -68,15 +69,18 @@ Namespace BTA_OSG
             ' document that already left the active workflow.
             btnVoid.Visible = DesktopDataCoordinator.IsVoidAuthorized(role) AndAlso Not DocumentStatus.IsTerminalStatus(status)
 
-            ' Sec Gen / Manager can approve while under review, received, routed, or in progress
-            btnApprove.Visible = isManager AndAlso (status = "FOR_REVIEW" OrElse status.Contains("REVIEW") OrElse status = "RECEIVED" OrElse status = "ROUTED" OrElse status = "IN_PROGRESS")
+             ' Approval is a review decision, never a shortcut from intake or processing.
+             btnApprove.Visible = isManager AndAlso (status = "FOR_REVIEW" OrElse status.Contains("REVIEW"))
+
+             ' Rejection is a review decision and requires a reason in OnReject.
+             btnReject.Visible = isManager AndAlso (status = "FOR_REVIEW" OrElse status.Contains("REVIEW"))
 
             ' Resubmit is visible if status is FOR_REVISION and user belongs to assigned section or is manager
             Dim canResubmit As Boolean = (status = "FOR_REVISION" OrElse status.Contains("REVISION")) AndAlso (isManager OrElse role = assignedSec OrElse userSection = assignedSec)
             btnResubmit.Visible = canResubmit
 
-            ' Release is visible if approved and user is Records Section or manager
-            Dim canRelease As Boolean = (status = "APPROVED") AndAlso (isManager OrElse role = SectionNames.Records OrElse userSection = SectionNames.Records)
+             ' Release is visible only after the accepted document enters processing.
+             Dim canRelease As Boolean = (status = "IN_PROGRESS") AndAlso (isManager OrElse role = SectionNames.Records OrElse userSection = SectionNames.Records)
             btnRelease.Visible = canRelease
 
             ' Step 5 Central Archival: complete RELEASED documents once filed in Records archive
@@ -85,9 +89,9 @@ Namespace BTA_OSG
             End If
 
             ' Reopen is restricted to managers when an approved/released/filed document requires renewed review
-            If btnReopen IsNot Nothing Then
-                btnReopen.Visible = isManager AndAlso status <> "CANCELLED" AndAlso (status = "APPROVED" OrElse DocumentStatus.IsTerminalStatus(status))
-            End If
+             If btnReopen IsNot Nothing Then
+                 btnReopen.Visible = isManager AndAlso (status = "APPROVED" OrElse status = "RELEASED" OrElse status = "FILED" OrElse status = "ARCHIVED")
+             End If
         End Sub
 
         Private Function GetCurrentDocumentObject() As Document
@@ -400,6 +404,40 @@ Namespace BTA_OSG
             End If
         End Sub
 
+        Private Sub OnReject(sender As Object, e As EventArgs)
+            If MainFrm.CurrentUser Is Nothing Then
+                MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            If Not EnsureDocRowLive() Then Return
+
+            Using dlg As New FormInputPrompt("Reject Document", "Enter the reason this document is being rejected:", "", isMultiline:=True)
+                If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+                Dim reason = dlg.PromptValue.Trim()
+                If String.IsNullOrWhiteSpace(reason) Then
+                    MessageBox.Show("Please specify a reason before rejecting the document.", "Reason Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+                End If
+
+                If GuardTransitionState("rejecting") Then Return
+                Dim staff = CurrentStaffIdentity()
+                Try
+                    If Program.Coordinator IsNot Nothing Then
+                        Program.Coordinator.RejectDocument(DocID, staff.Name, reason, staff.UserId, ExpectedFromStatusId())
+                    Else
+                        EmbeddedDB.RejectDocument(DocID, staff.Name, reason, staff.UserId)
+                    End If
+                Catch ex As Exception
+                    MessageBox.Show(ex.Message, "Rejection Not Logged", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    RefreshGrids()
+                    Return
+                End Try
+                MainFrm.ReportStatus("Document rejected. The reason is recorded in the audit trail.")
+                RefreshGrids()
+                MainFrm.RefreshActiveTabGrid()
+            End Using
+        End Sub
+
         Private Async Sub OnRelease(sender As Object, e As EventArgs)
             If MainFrm.CurrentUser Is Nothing Then
                 MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -519,16 +557,8 @@ Namespace BTA_OSG
             If String.IsNullOrWhiteSpace(holdingOffice) Then holdingOffice = DocRow("DestinationOffice").ToString()
             Using dlg As New FormRouteDocument(DocID, holdingOffice, MainFrm.CurrentUser("FullName").ToString(), staffUserId, MainFrm.OfficeHistoryForRouting(), MainFrm.LastRoutedOfficeFor(DocID))
                 If dlg.ShowDialog(Me) = DialogResult.OK Then
-                    ' Reload the row first: the coordinator path may have transitioned the
-                    ' status server-side and pulled it back, and the portal must hear the
-                    ' document's real status, not an assumption about what routing did.
+                    ' SQL Server writes the ordered portal event in the same transaction.
                     LoadDocData()
-                    If DocRow.Table.Columns.Contains("ExternalControlNumber") AndAlso Not IsDBNull(DocRow("ExternalControlNumber")) Then
-                        Dim extCn = DocRow("ExternalControlNumber").ToString()
-                        If Not String.IsNullOrWhiteSpace(extCn) Then
-                            DocumentService.PushPortalStatusSafe(extCn, DocRow("CurrentStatus").ToString())
-                        End If
-                    End If
                     RefreshGrids()
                     MainFrm.RefreshActiveTabGrid()
                 End If
@@ -634,7 +664,7 @@ Namespace BTA_OSG
                     Try
                         Dim uploadedUrl = Await AppStartup.PortalBridgeClient.UploadReleasePdfAsync(extCn, candidate)
                         If Not String.IsNullOrWhiteSpace(uploadedUrl) Then
-                            MainFrm.ReportStatus("Soft-copy link attached and PDF uploaded to Public Portal.")
+                            MainFrm.ReportStatus("PDF uploaded to the portal; delivery to the verified requester is queued.")
                         Else
                             MainFrm.ReportStatus("Soft-copy link saved locally; portal PDF upload failed.")
                         End If

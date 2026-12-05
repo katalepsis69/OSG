@@ -37,13 +37,74 @@ Namespace BTA_OSG
         }
         Public Shared Function HasPermission(code As String) As Boolean
             If CurrentSession Is Nothing OrElse CurrentSession.Permissions Is Nothing Then Return False
-            If CurrentSession.Permissions.Contains(code) Then Return True
+            Return PermissionSetHas(CurrentSession.Permissions, code)
+        End Function
+
+        Public Shared Function ActorHasPermission(userId As Integer, code As String) As Boolean
+            If CurrentSession IsNot Nothing Then
+                Return CurrentSession.User IsNot Nothing AndAlso
+                       CurrentSession.User.UserID = userId AndAlso
+                       HasPermission(code)
+            End If
+            If AppStartup.UserRepo Is Nothing Then Return False
+            Return PermissionSetHas(AppStartup.UserRepo.GetUserPermissions(userId), code)
+        End Function
+
+        Public Shared Function StoredActorHasPermission(userId As Integer, code As String) As Boolean
+            Return userId > 0 AndAlso AppStartup.UserRepo IsNot Nothing AndAlso
+                   PermissionSetHas(AppStartup.UserRepo.GetUserPermissions(userId), code)
+        End Function
+
+        Public Shared Function SignedInActorHasPermission(userId As Integer, code As String) As Boolean
+            Return CurrentSession IsNot Nothing AndAlso
+                   CurrentSession.User IsNot Nothing AndAlso
+                   CurrentSession.User.UserID = userId AndAlso
+                   HasPermission(code)
+        End Function
+
+        Public Shared Function ActorHasManagerRole(userId As Integer) As Boolean
+            Dim roles As IEnumerable(Of Role)
+            If CurrentSession IsNot Nothing Then
+                If CurrentSession.User Is Nothing OrElse CurrentSession.User.UserID <> userId Then Return False
+                roles = If(CurrentSession.Roles, New List(Of Role)())
+            Else
+                If AppStartup.UserRepo Is Nothing Then Return False
+                roles = AppStartup.UserRepo.GetUserRoles(userId)
+            End If
+
+            For Each role In roles
+                Dim roleCode = If(role.RoleCode, "")
+                Dim roleName = If(role.RoleName, "")
+                If RbacPolicy.IsAdminRole(roleCode) OrElse
+                   roleCode.Equals(RbacPolicy.ROLE_OSG_CHIEF, StringComparison.OrdinalIgnoreCase) OrElse
+                   roleName.Equals("OSG Chief", StringComparison.OrdinalIgnoreCase) Then Return True
+            Next
+            Return False
+        End Function
+
+        Public Shared Function StoredActorHasManagerRole(userId As Integer) As Boolean
+            If userId <= 0 OrElse AppStartup.UserRepo Is Nothing Then Return False
+            For Each role In AppStartup.UserRepo.GetUserRoles(userId)
+                Dim roleCode = If(role.RoleCode, "")
+                Dim roleName = If(role.RoleName, "")
+                If RbacPolicy.IsAdminRole(roleCode) OrElse
+                   roleCode.Equals(RbacPolicy.ROLE_OSG_CHIEF, StringComparison.OrdinalIgnoreCase) OrElse
+                   roleName.Equals("OSG Chief", StringComparison.OrdinalIgnoreCase) Then Return True
+            Next
+            Return False
+        End Function
+
+        Private Shared Function PermissionSetHas(permissions As HashSet(Of String), code As String) As Boolean
+            If permissions.Contains(code) Then Return True
             Dim aliases As String() = Nothing
             If _aliasMap.TryGetValue(code, aliases) Then
-                For Each a In aliases
-                    If CurrentSession.Permissions.Contains(a) Then Return True
+                For Each aliasCode In aliases
+                    If permissions.Contains(aliasCode) Then Return True
                 Next
             End If
+            For Each entry In _aliasMap
+                If Array.IndexOf(entry.Value, code) >= 0 AndAlso permissions.Contains(entry.Key) Then Return True
+            Next
             Return False
         End Function
 

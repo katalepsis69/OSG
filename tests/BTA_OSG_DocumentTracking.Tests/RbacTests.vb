@@ -34,6 +34,39 @@ Namespace BTA_OSG.Tests
         End Sub
 
         <TestMethod>
+        Public Sub SessionManager_ActorPermissionRequiresMatchingSignedInUser()
+            SessionManager.Login(New SessionContext With {
+                .User = New User With {.UserID = 7, .FullName = "Records Officer"},
+                .Permissions = New HashSet(Of String) From {RbacPolicy.DOC_EDIT}
+            })
+            Try
+                Assert.IsTrue(SessionManager.ActorHasPermission(7, RbacPolicy.DOCUMENT_UPDATE))
+                Assert.IsFalse(SessionManager.ActorHasPermission(8, RbacPolicy.DOCUMENT_UPDATE))
+                Assert.IsFalse(SessionManager.ActorHasPermission(7, RbacPolicy.DOC_DIRECTIVE))
+            Finally
+                SessionManager.Logout()
+            End Try
+        End Sub
+
+        <TestMethod>
+        Public Sub SessionManager_ReopenRequiresMatchingManagerRole()
+            Dim check = GetType(SessionManager).GetMethod("ActorHasManagerRole", Reflection.BindingFlags.Public Or Reflection.BindingFlags.Static)
+            Assert.IsNotNull(check, "Reopening must check for a manager role.")
+            SessionManager.Login(New SessionContext With {
+                .User = New User With {.UserID = 7},
+                .Roles = New List(Of Role) From {New Role With {.RoleCode = "ADMIN_STAFF"}}
+            })
+            Try
+                Assert.IsFalse(CBool(check.Invoke(Nothing, {7})))
+                Assert.IsFalse(CBool(check.Invoke(Nothing, {8})))
+                SessionManager.CurrentSession.Roles = New List(Of Role) From {New Role With {.RoleCode = RbacPolicy.ROLE_OSG_CHIEF}}
+                Assert.IsTrue(CBool(check.Invoke(Nothing, {7})))
+            Finally
+                SessionManager.Logout()
+            End Try
+        End Sub
+
+        <TestMethod>
         Public Sub EmbeddedDB_AdminStaff_WithAssignedSection_IsolatesDocuments()
             EmbeddedDB.Initialize()
             Dim cardUid = "TEST_STAFF_CARD_01"

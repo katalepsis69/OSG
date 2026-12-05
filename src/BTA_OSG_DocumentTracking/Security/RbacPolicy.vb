@@ -15,6 +15,7 @@ Namespace BTA_OSG
         Public Const DOC_DELETE As String = "DOC_DELETE"
         Public Const DIRECTIVE_ISSUE As String = "DIRECTIVE_ISSUE"
         Public Const DOC_DIRECTIVE As String = "DOC_DIRECTIVE"
+        Public Const DOC_ARCHIVE As String = "DOC_ARCHIVE"
         Public Const ROUTING_CREATE As String = "ROUTING_CREATE"
         Public Const DOC_ROUTE As String = "DOC_ROUTE"
         Public Const STORAGE_UPDATE As String = "STORAGE_UPDATE"

@@ -29,5 +29,12 @@ Namespace BTA_OSG
         Public Property LastActionTaken As String
         Public Property ExternalControlNumber As String
         Public Property RequesterGender As String
+        Public Property RequesterName As String
+        Public Property RequesterEmail As String
+        Public Property RequesterPhone As String
+        Public Property SubmitterType As String
+        Public Property OrganizationName As String
+        Public Property Subcategory As String
+        Public Property Description As String
     End Class
 End Namespace

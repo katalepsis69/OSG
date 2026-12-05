@@ -178,7 +178,7 @@ Namespace BTA_OSG
             Dim code = If(statusCode, "").Trim().ToUpperInvariant()
             If code = "" Then Return ""
 
-            If code = "FOR_REVISION" OrElse code.Contains("REVISION") OrElse code = "CANCELLED" Then Return "REVISION"
+            If code = "FOR_REVISION" OrElse code.Contains("REVISION") OrElse code = "REJECTED" OrElse code = "CANCELLED" Then Return "REVISION"
             If code = "FOR_REVIEW" OrElse code.Contains("REVIEW") OrElse code = "ROUTED" OrElse code = "IN_PROGRESS" OrElse code = "PENDING_SG" OrElse code = "DIRECTIVE_ISSUED" Then Return "REVIEW"
             If code = "APPROVED" OrElse code = "COMPLETED" Then Return "APPROVED"
             If code = "RELEASED" Then Return "RELEASED"
@@ -575,7 +575,9 @@ Namespace BTA_OSG
                             ConfigureColumn(col, "Box", DataGridViewContentAlignment.MiddleCenter, CivicCalmTheme.FontIdentifier, wrap:=False)
                             col.Visible = showStorage
                         Case "RevisionPunchlist", "ExternalControlNumber",
-                             "RequesterGender", "CreatedByUserID", "ModifiedByUserID", "IsNewOfflineRecord", "PendingSync", "RowVersion"
+                             "RequesterGender", "RequesterName", "RequesterEmail", "RequesterPhone",
+                             "SubmitterType", "OrganizationName", "Subcategory", "Description",
+                             "CreatedByUserID", "ModifiedByUserID", "IsNewOfflineRecord", "PendingSync", "RowVersion"
                             col.Visible = False
                     End Select
                 Next

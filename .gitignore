@@ -44,7 +44,8 @@ install 1st/
 anti-slop/
 diagram.html
 doc_text.txt
-docs/
+docs/*
+!docs/thesis-update-checklist.md
 .agents/
 .claude/
 .gemini/

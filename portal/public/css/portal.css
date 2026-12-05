@@ -594,6 +594,13 @@ body {
     margin-top: 0.25rem;
 }
 
+.portal-error-text {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-danger, #b42318);
+    margin-top: 0.25rem;
+}
+
 /* Checkbox & Consent */
 .portal-checkbox-group {
     display: flex;

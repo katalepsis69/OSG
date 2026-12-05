@@ -19,7 +19,7 @@ Namespace BTA_OSG
             End Get
         End Property
 
-        Private Const DOC_COLS As String = "DocumentID, DocCode, Title, DocumentTypeID, OriginOffice, DestinationOffice, StatusID, ReceivedDate, CurrentStorageLocationID, Remarks, IsDeleted, FlowDirection, AssignedSection, TargetDeadlineUTC, RevisionPunchlist, LastActionTaken, ExternalControlNumber, GoogleDriveUrl, RequesterGender"
+        Private Const DOC_COLS As String = "DocumentID, DocCode, Title, DocumentTypeID, OriginOffice, DestinationOffice, StatusID, ReceivedDate, CurrentStorageLocationID, Remarks, IsDeleted, FlowDirection, AssignedSection, TargetDeadlineUTC, RevisionPunchlist, LastActionTaken, ExternalControlNumber, GoogleDriveUrl, RequesterGender, RequesterName, RequesterEmail, RequesterPhone, SubmitterType, OrganizationName, Subcategory, Description"
         Public Function GetById(docId As Integer) As Document
             Using conn = _connectionFactory.CreateConnection()
                 Dim sql = "SELECT " & DOC_COLS & " FROM tbl_Documents WHERE DocumentID = @id"
@@ -38,9 +38,9 @@ Namespace BTA_OSG
         ' When a transaction is supplied its connection is already open and the command
         ' joins it; otherwise the method owns a short-lived connection, as before.
         Public Function Insert(doc As Document, Optional transaction As SqlTransaction = Nothing) As Integer
-            Dim sql = "INSERT INTO tbl_Documents (DocCode, Title, DocumentTypeID, StatusID, OriginOffice, DestinationOffice, CurrentStorageLocationID, ReceivedDate, Remarks, CreatedByUserID, FlowDirection, AssignedSection, TargetDeadlineUTC, RevisionPunchlist, LastActionTaken, ExternalControlNumber, GoogleDriveUrl, RequesterGender) " &
+            Dim sql = "INSERT INTO tbl_Documents (DocCode, Title, DocumentTypeID, StatusID, OriginOffice, DestinationOffice, CurrentStorageLocationID, ReceivedDate, Remarks, CreatedByUserID, FlowDirection, AssignedSection, TargetDeadlineUTC, RevisionPunchlist, LastActionTaken, ExternalControlNumber, GoogleDriveUrl, RequesterGender, RequesterName, RequesterEmail, RequesterPhone, SubmitterType, OrganizationName, Subcategory, Description) " &
                        "OUTPUT INSERTED.DocumentID " &
-                       "VALUES (@DocCode, @Title, @DocumentTypeID, @StatusID, @OriginOffice, @DestinationOffice, @CurrentStorageLocationID, @ReceivedDate, @Remarks, @CreatedByUserID, @FlowDirection, @AssignedSection, @TargetDeadlineUTC, @RevisionPunchlist, @LastActionTaken, @ExternalControlNumber, @GoogleDriveUrl, @RequesterGender)"
+                       "VALUES (@DocCode, @Title, @DocumentTypeID, @StatusID, @OriginOffice, @DestinationOffice, @CurrentStorageLocationID, @ReceivedDate, @Remarks, @CreatedByUserID, @FlowDirection, @AssignedSection, @TargetDeadlineUTC, @RevisionPunchlist, @LastActionTaken, @ExternalControlNumber, @GoogleDriveUrl, @RequesterGender, @RequesterName, @RequesterEmail, @RequesterPhone, @SubmitterType, @OrganizationName, @Subcategory, @Description)"
             Dim conn As SqlConnection = If(transaction IsNot Nothing, transaction.Connection, _connectionFactory.CreateConnection())
             Try
                 Using cmd = New SqlCommand(sql, conn, transaction)
@@ -62,6 +62,13 @@ Namespace BTA_OSG
                     cmd.Parameters.AddWithValue("@ExternalControlNumber", ExternalControlNumberParam(doc.ExternalControlNumber))
                     cmd.Parameters.AddWithValue("@GoogleDriveUrl", EmptyToDbNull(doc.GoogleDriveUrl))
                     cmd.Parameters.AddWithValue("@RequesterGender", EmptyToDbNull(doc.RequesterGender))
+                    cmd.Parameters.AddWithValue("@RequesterName", EmptyToDbNull(doc.RequesterName))
+                    cmd.Parameters.AddWithValue("@RequesterEmail", EmptyToDbNull(doc.RequesterEmail))
+                    cmd.Parameters.AddWithValue("@RequesterPhone", EmptyToDbNull(doc.RequesterPhone))
+                    cmd.Parameters.AddWithValue("@SubmitterType", EmptyToDbNull(doc.SubmitterType))
+                    cmd.Parameters.AddWithValue("@OrganizationName", EmptyToDbNull(doc.OrganizationName))
+                    cmd.Parameters.AddWithValue("@Subcategory", EmptyToDbNull(doc.Subcategory))
+                    cmd.Parameters.AddWithValue("@Description", EmptyToDbNull(doc.Description))
                     Return Convert.ToInt32(cmd.ExecuteScalar())
                 End Using
             Finally
@@ -76,6 +83,7 @@ Namespace BTA_OSG
                            "ReceivedDate = @ReceivedDate, Remarks = @Remarks, FlowDirection = @FlowDirection, AssignedSection = @AssignedSection, " &
                            "TargetDeadlineUTC = @TargetDeadlineUTC, RevisionPunchlist = @RevisionPunchlist, LastActionTaken = @LastActionTaken, " &
                            "ExternalControlNumber = @ExternalControlNumber, GoogleDriveUrl = @GoogleDriveUrl, RequesterGender = @RequesterGender, " &
+                           "RequesterName = @RequesterName, RequesterEmail = @RequesterEmail, RequesterPhone = @RequesterPhone, SubmitterType = @SubmitterType, OrganizationName = @OrganizationName, Subcategory = @Subcategory, Description = @Description, " &
                            "ModifiedByUserID=@ModifiedByUserID, ModifiedAtUTC=SYSUTCDATETIME() " &
                            "WHERE DocumentID = @id"
                 Using cmd = New SqlCommand(sql, conn)
@@ -95,6 +103,13 @@ Namespace BTA_OSG
                     cmd.Parameters.AddWithValue("@ExternalControlNumber", ExternalControlNumberParam(doc.ExternalControlNumber))
                     cmd.Parameters.AddWithValue("@GoogleDriveUrl", EmptyToDbNull(doc.GoogleDriveUrl))
                     cmd.Parameters.AddWithValue("@RequesterGender", EmptyToDbNull(doc.RequesterGender))
+                    cmd.Parameters.AddWithValue("@RequesterName", EmptyToDbNull(doc.RequesterName))
+                    cmd.Parameters.AddWithValue("@RequesterEmail", EmptyToDbNull(doc.RequesterEmail))
+                    cmd.Parameters.AddWithValue("@RequesterPhone", EmptyToDbNull(doc.RequesterPhone))
+                    cmd.Parameters.AddWithValue("@SubmitterType", EmptyToDbNull(doc.SubmitterType))
+                    cmd.Parameters.AddWithValue("@OrganizationName", EmptyToDbNull(doc.OrganizationName))
+                    cmd.Parameters.AddWithValue("@Subcategory", EmptyToDbNull(doc.Subcategory))
+                    cmd.Parameters.AddWithValue("@Description", EmptyToDbNull(doc.Description))
                     cmd.Parameters.AddWithValue("@ModifiedByUserID", If(modifiedBy.HasValue, CType(modifiedBy.Value, Object), DBNull.Value))
                     cmd.Parameters.AddWithValue("@id", doc.DocumentID)
                     cmd.ExecuteNonQuery()
@@ -207,7 +222,7 @@ Namespace BTA_OSG
         ''' offline. Returns the rows affected, so 0 means another seat already moved the
         ''' document past that version and the caller must not stomp the newer truth.
         ''' </summary>
-        Public Function UpdateWorkflowStateChecked(docId As Integer, expectedRowVersion As Byte(), statusId As Integer, assignedSection As String, punchlist As String, lastAction As String, modifiedBy As Integer?, Optional destinationOffice As String = Nothing, Optional originOffice As String = Nothing) As Integer
+        Public Function UpdateWorkflowStateChecked(docId As Integer, expectedRowVersion As Byte(), statusId As Integer, assignedSection As String, punchlist As String, lastAction As String, modifiedBy As Integer?, Optional destinationOffice As String = Nothing, Optional originOffice As String = Nothing, Optional transaction As SqlTransaction = Nothing) As Integer
             Dim sql = "UPDATE tbl_Documents SET StatusID = @statusId, " &
                        "AssignedSection = COALESCE(@assignedSection, AssignedSection), " &
                        "RevisionPunchlist = COALESCE(@punchlist, RevisionPunchlist), " &
@@ -216,8 +231,8 @@ Namespace BTA_OSG
                        "OriginOffice = COALESCE(@originOffice, OriginOffice), " &
                        "ModifiedByUserID = @modifiedBy, ModifiedAtUTC = SYSUTCDATETIME() " &
                        "WHERE DocumentID = @id AND RowVersion = @rv"
-            Using conn = _connectionFactory.CreateConnection()
-                Using cmd = New SqlCommand(sql, conn)
+            If transaction IsNot Nothing Then
+                Using cmd = New SqlCommand(sql, transaction.Connection, transaction)
                     cmd.Parameters.AddWithValue("@statusId", statusId)
                     cmd.Parameters.AddWithValue("@assignedSection", If(assignedSection IsNot Nothing, CType(assignedSection, Object), DBNull.Value))
                     cmd.Parameters.AddWithValue("@punchlist", If(punchlist IsNot Nothing, CType(punchlist, Object), DBNull.Value))
@@ -229,7 +244,22 @@ Namespace BTA_OSG
                     cmd.Parameters.AddWithValue("@rv", expectedRowVersion)
                     Return cmd.ExecuteNonQuery()
                 End Using
-            End Using
+            Else
+                Using conn = _connectionFactory.CreateConnection()
+                    Using cmd = New SqlCommand(sql, conn)
+                        cmd.Parameters.AddWithValue("@statusId", statusId)
+                        cmd.Parameters.AddWithValue("@assignedSection", If(assignedSection IsNot Nothing, CType(assignedSection, Object), DBNull.Value))
+                        cmd.Parameters.AddWithValue("@punchlist", If(punchlist IsNot Nothing, CType(punchlist, Object), DBNull.Value))
+                        cmd.Parameters.AddWithValue("@lastAction", If(lastAction IsNot Nothing, CType(lastAction, Object), DBNull.Value))
+                        cmd.Parameters.AddWithValue("@destinationOffice", If(destinationOffice IsNot Nothing, CType(destinationOffice, Object), DBNull.Value))
+                        cmd.Parameters.AddWithValue("@originOffice", If(originOffice IsNot Nothing, CType(originOffice, Object), DBNull.Value))
+                        cmd.Parameters.AddWithValue("@modifiedBy", If(modifiedBy.HasValue, CType(modifiedBy.Value, Object), DBNull.Value))
+                        cmd.Parameters.AddWithValue("@id", docId)
+                        cmd.Parameters.AddWithValue("@rv", expectedRowVersion)
+                        Return cmd.ExecuteNonQuery()
+                    End Using
+                End Using
+            End If
         End Function
 
         Public Sub UpdateStorageLocation(docId As Integer, storageLocationId As Integer, Optional transaction As SqlTransaction = Nothing)
@@ -310,7 +340,14 @@ Namespace BTA_OSG
                 .LastActionTaken = If(IsDBNull(reader("LastActionTaken")), Nothing, Convert.ToString(reader("LastActionTaken"))),
                 .ExternalControlNumber = If(IsDBNull(reader("ExternalControlNumber")), Nothing, Convert.ToString(reader("ExternalControlNumber"))),
                 .GoogleDriveUrl = If(IsDBNull(reader("GoogleDriveUrl")), Nothing, Convert.ToString(reader("GoogleDriveUrl"))),
-                .RequesterGender = If(IsDBNull(reader("RequesterGender")), Nothing, Convert.ToString(reader("RequesterGender")))
+                .RequesterGender = If(IsDBNull(reader("RequesterGender")), Nothing, Convert.ToString(reader("RequesterGender"))),
+                .RequesterName = If(IsDBNull(reader("RequesterName")), Nothing, Convert.ToString(reader("RequesterName"))),
+                .RequesterEmail = If(IsDBNull(reader("RequesterEmail")), Nothing, Convert.ToString(reader("RequesterEmail"))),
+                .RequesterPhone = If(IsDBNull(reader("RequesterPhone")), Nothing, Convert.ToString(reader("RequesterPhone"))),
+                .SubmitterType = If(IsDBNull(reader("SubmitterType")), Nothing, Convert.ToString(reader("SubmitterType"))),
+                .OrganizationName = If(IsDBNull(reader("OrganizationName")), Nothing, Convert.ToString(reader("OrganizationName"))),
+                .Subcategory = If(IsDBNull(reader("Subcategory")), Nothing, Convert.ToString(reader("Subcategory"))),
+                .Description = If(IsDBNull(reader("Description")), Nothing, Convert.ToString(reader("Description")))
             }
         End Function
 

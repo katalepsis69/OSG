@@ -378,6 +378,13 @@ Namespace BTA_OSG
             dtDocs.Columns.Add("LastActionTaken", GetType(String))
             dtDocs.Columns.Add("ExternalControlNumber", GetType(String))
             dtDocs.Columns.Add("RequesterGender", GetType(String))
+            dtDocs.Columns.Add("RequesterName", GetType(String))
+            dtDocs.Columns.Add("RequesterEmail", GetType(String))
+            dtDocs.Columns.Add("RequesterPhone", GetType(String))
+            dtDocs.Columns.Add("SubmitterType", GetType(String))
+            dtDocs.Columns.Add("OrganizationName", GetType(String))
+            dtDocs.Columns.Add("Subcategory", GetType(String))
+            dtDocs.Columns.Add("Description", GetType(String))
             dtDocs.Columns.Add("CreatedByUserID", GetType(Integer)).DefaultValue = 1
             dtDocs.Columns.Add("ModifiedByUserID", GetType(Integer)).DefaultValue = 1
             dtDocs.Columns.Add("IsNewOfflineRecord", GetType(Boolean)).DefaultValue = False
@@ -574,7 +581,7 @@ Namespace BTA_OSG
             End Try
         End Function
 
-        Public Shared Function AddDocument(code As String, docType As String, title As String, origin As String, dest As String, cab As String, shelf As String, box As String, url As String, status As String, assigned As String, Optional flowDirection As String = "INCOMING", Optional assignedSection As String = "", Optional targetDeadline As String = "", Optional punchlist As String = "", Optional lastAction As String = "", Optional externalControlNumber As String = "", Optional isOffline As Boolean = True, Optional createdByUserId As Integer = 1, Optional requesterGender As String = "") As Integer
+        Public Shared Function AddDocument(code As String, docType As String, title As String, origin As String, dest As String, cab As String, shelf As String, box As String, url As String, status As String, assigned As String, Optional flowDirection As String = "INCOMING", Optional assignedSection As String = "", Optional targetDeadline As String = "", Optional punchlist As String = "", Optional lastAction As String = "", Optional externalControlNumber As String = "", Optional isOffline As Boolean = True, Optional createdByUserId As Integer = 1, Optional requesterGender As String = "", Optional requesterName As String = "", Optional requesterEmail As String = "", Optional requesterPhone As String = "", Optional submitterType As String = "", Optional organizationName As String = "", Optional subcategory As String = "", Optional description As String = "") As Integer
             SyncLock _syncLock
                 EnsureInitialized()
                 Dim dt = DataSet.Tables("Documents")
@@ -598,6 +605,13 @@ Namespace BTA_OSG
                 r("LastActionTaken") = If(String.IsNullOrEmpty(lastAction), "Registered and routed to " & r("AssignedSection").ToString(), lastAction)
                 r("ExternalControlNumber") = If(externalControlNumber, "")
                 If dt.Columns.Contains("RequesterGender") Then r("RequesterGender") = If(requesterGender, "")
+                If dt.Columns.Contains("RequesterName") Then r("RequesterName") = If(requesterName, "")
+                If dt.Columns.Contains("RequesterEmail") Then r("RequesterEmail") = If(requesterEmail, "")
+                If dt.Columns.Contains("RequesterPhone") Then r("RequesterPhone") = If(requesterPhone, "")
+                If dt.Columns.Contains("SubmitterType") Then r("SubmitterType") = If(submitterType, "")
+                If dt.Columns.Contains("OrganizationName") Then r("OrganizationName") = If(organizationName, "")
+                If dt.Columns.Contains("Subcategory") Then r("Subcategory") = If(subcategory, "")
+                If dt.Columns.Contains("Description") Then r("Description") = If(description, "")
                 If dt.Columns.Contains("CreatedByUserID") Then r("CreatedByUserID") = createdByUserId
                 If dt.Columns.Contains("ModifiedByUserID") Then r("ModifiedByUserID") = createdByUserId
                 If dt.Columns.Contains("IsNewOfflineRecord") Then r("IsNewOfflineRecord") = isOffline
@@ -678,7 +692,15 @@ Namespace BTA_OSG
                 .FlowDirection = RowString(row, "FlowDirection", "INCOMING"),
                 .AssignedSection = RowString(row, "AssignedSection"),
                 .RevisionPunchlist = RowString(row, "RevisionPunchlist"),
-                .LastActionTaken = RowString(row, "LastActionTaken")
+                .LastActionTaken = RowString(row, "LastActionTaken"),
+                .RequesterGender = RowStringOrNull(row, "RequesterGender"),
+                .RequesterName = RowStringOrNull(row, "RequesterName"),
+                .RequesterEmail = RowStringOrNull(row, "RequesterEmail"),
+                .RequesterPhone = RowStringOrNull(row, "RequesterPhone"),
+                .SubmitterType = RowStringOrNull(row, "SubmitterType"),
+                .OrganizationName = RowStringOrNull(row, "OrganizationName"),
+                .Subcategory = RowStringOrNull(row, "Subcategory"),
+                .Description = RowStringOrNull(row, "Description")
             }
 
             docObj.Remarks = RowStringOrNull(row, "Remarks")

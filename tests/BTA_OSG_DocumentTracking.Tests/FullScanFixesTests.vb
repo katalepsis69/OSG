@@ -84,35 +84,46 @@ Namespace BTA_OSG.Tests
             Dim staffId As Integer = 42
             Dim staffName As String = "Attributable Officer"
             Dim coordinator As New DesktopDataCoordinator(False)
-            Dim docId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Finance"), "Finance", "Offline Attribution Probe",
-                                                "Origin", "Finance Section", "CAB-A", "S-1", "BOX-01", "", "FOR_REVIEW",
-                                                staffName, "INCOMING", "Finance Section", isOffline:=True, createdByUserId:=staffId)
+            Dim priorSession = SessionManager.CurrentSession
+            Dim session As New SessionContext With {.User = New User With {.UserID = staffId, .FullName = staffName}}
+            session.Permissions.Add(RbacPolicy.ROUTING_CREATE)
+            session.Permissions.Add(RbacPolicy.DIRECTIVE_ISSUE)
+            session.Permissions.Add(RbacPolicy.DOC_EDIT)
+            SessionManager.Login(session)
+            Try
+                Dim docId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Finance"), "Finance", "Offline Attribution Probe",
+                                                    "Origin", "Finance Section", "CAB-A", "S-1", "BOX-01", "", "FOR_REVIEW",
+                                                    staffName, "INCOMING", "Finance Section", isOffline:=True, createdByUserId:=staffId)
 
-            coordinator.RouteDocument(docId, "Finance Section", "Records Section", "ROUTED", "Hand-off", staffName, staffId)
-            coordinator.ApplyDirective(docId, "For Immediate Action", staffName, "Review today", staffName, staffId)
-            coordinator.MoveStorage(docId, "CAB-A|S-1|BOX-01", "CAB-B|S-2|BOX-02", "Shelf transfer", staffName, staffId)
-            coordinator.RequestRevision(docId, "Missing attachment", "Finance Section", staffName, staffId)
-            coordinator.ResubmitDocument(docId, staffName, "Attached missing sheet", staffId)
-            coordinator.ApproveDocument(docId, staffName, "Approved for release", staffId)
-            coordinator.ReleaseDocument(docId, staffName, "Released to requester", staffId)
+                coordinator.RequestRevision(docId, "Missing attachment", "Finance Section", staffName, staffId)
+                coordinator.ResubmitDocument(docId, staffName, "Attached missing sheet", staffId)
+                coordinator.ApproveDocument(docId, staffName, "Approved for processing", staffId)
+                coordinator.RouteDocument(docId, "Records Section", "Finance Section", "ROUTED", "Hand-off", staffName, staffId)
+                coordinator.RouteDocument(docId, "Finance Section", "Records Section", "IN_PROGRESS", "Processing", staffName, staffId)
+                coordinator.ApplyDirective(docId, "For Immediate Action", staffName, "Review today", staffName, staffId)
+                coordinator.MoveStorage(docId, "CAB-A|S-1|BOX-01", "CAB-B|S-2|BOX-02", "Shelf transfer", staffName, staffId)
+                coordinator.ReleaseDocument(docId, staffName, "Released to requester", staffId)
 
-            Dim routingRows = EmbeddedDB.DataSet.Tables("RoutingLogs").Select("DocumentID = " & docId)
-            Assert.IsTrue(routingRows.Length >= 5)
-            For Each r In routingRows
-                Assert.AreEqual(staffId, CInt(r("RoutedByUserID")), "Every offline routing log must preserve staffUserId.")
-            Next
+                Dim routingRows = EmbeddedDB.DataSet.Tables("RoutingLogs").Select("DocumentID = " & docId)
+                Assert.IsTrue(routingRows.Length >= 6)
+                For Each r In routingRows
+                    Assert.AreEqual(staffId, CInt(r("RoutedByUserID")), "Every offline routing log must preserve staffUserId.")
+                Next
 
-            Dim dirRows = EmbeddedDB.DataSet.Tables("Directives").Select("DocumentID = " & docId)
-            Assert.IsTrue(dirRows.Length >= 2)
-            For Each r In dirRows
-                Assert.AreEqual(staffId, CInt(r("IssuedByUserID")), "Every offline directive must preserve staffUserId.")
-            Next
+                Dim dirRows = EmbeddedDB.DataSet.Tables("Directives").Select("DocumentID = " & docId)
+                Assert.IsTrue(dirRows.Length >= 3)
+                For Each r In dirRows
+                    Assert.AreEqual(staffId, CInt(r("IssuedByUserID")), "Every offline directive must preserve staffUserId.")
+                Next
 
-            Dim moveRows = EmbeddedDB.DataSet.Tables("Movements").Select("DocumentID = " & docId)
-            Assert.IsTrue(moveRows.Length >= 2)
-            For Each r In moveRows
-                Assert.AreEqual(staffId, CInt(r("MovedByUserID")), "Every offline storage movement must preserve staffUserId.")
-            Next
+                Dim moveRows = EmbeddedDB.DataSet.Tables("Movements").Select("DocumentID = " & docId)
+                Assert.IsTrue(moveRows.Length >= 2)
+                For Each r In moveRows
+                    Assert.AreEqual(staffId, CInt(r("MovedByUserID")), "Every offline storage movement must preserve staffUserId.")
+                Next
+            Finally
+                SessionManager.CurrentSession = priorSession
+            End Try
         End Sub
 
         <TestMethod>

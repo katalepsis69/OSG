@@ -25,6 +25,7 @@ Namespace BTA_OSG
         End Sub
 
         Public Function IssueDirective(docId As Integer, directiveTypeId As Integer, directiveText As String, remarks As String, issuedByUserId As Integer, Optional assignedTo As String = "") As ActionDirective
+            RequirePermission(issuedByUserId)
             Dim directive As New ActionDirective With {
                 .DocumentID = docId,
                 .DirectiveTypeID = directiveTypeId,
@@ -51,10 +52,9 @@ Namespace BTA_OSG
             If targetStatusId > 0 AndAlso doc IsNot Nothing Then
                 Dim currentCode = DesktopDataCoordinator.StatusCodeFor(doc.StatusID)
                 Dim targetCode = DesktopDataCoordinator.StatusCodeFor(targetStatusId)
-                If DocumentStatus.IsTerminalStatus(currentCode) AndAlso
-                   Not String.Equals(currentCode, targetCode, StringComparison.OrdinalIgnoreCase) Then
-                    Throw New GuardRefusedException("This document is already " & DocumentStatus.DisplayName(currentCode) & " and can no longer receive this directive.")
-                End If
+                RequireTransition(currentCode, targetCode, "receive this directive")
+            ElseIf targetStatusId > 0 Then
+                Throw New GuardRefusedException("The document no longer exists.")
             End If
 
             ' The assignee combo carries the staff name; resolve it once, before the
@@ -79,10 +79,7 @@ Namespace BTA_OSG
             If targetStatusId > 0 Then
                 Dim statuses = _refRepo.GetDocumentStatuses()
                 For Each s As DocumentStatus In statuses
-                    If s.StatusID = targetStatusId Then
-                        NotifyPortalStatus(docId, s.StatusCode)
-                        Exit For
-                    End If
+                    If s.StatusID = targetStatusId Then Exit For
                 Next
             End If
             Return directive
@@ -106,7 +103,8 @@ Namespace BTA_OSG
             Dim docId = directive.DocumentID
             directive.DirectiveID = _directiveRepo.Insert(directive, tx)
             If targetStatusId > 0 Then
-                _docRepo.UpdateStatus(docId, targetStatusId, tx)
+                Dim applied = _docRepo.UpdateWorkflowStateFromStatus(docId, doc.StatusID, targetStatusId, Nothing, Nothing, Nothing, directive.IssuedByUserID, transaction:=tx)
+                If applied = 0 Then Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
                 If _routingRepo IsNot Nothing Then
                     _routingRepo.Insert(New RoutingLog With {
                         .DocumentID = docId,
@@ -139,6 +137,7 @@ Namespace BTA_OSG
         End Sub
 
         Public Function RequestRevision(docId As Integer, punchlistNotes As String, issuedByUserId As Integer, returnToSection As String, Optional expectedFromStatusId As Integer = 0) As ActionDirective
+            RequirePermission(issuedByUserId)
             Dim directiveTypeId As Integer = 1
             Dim directiveTypes = _refRepo.GetDirectiveTypes()
             For Each dt In directiveTypes
@@ -149,6 +148,11 @@ Namespace BTA_OSG
             Next
 
             Dim doc = _docRepo.GetById(docId)
+            If doc Is Nothing Then Throw New GuardRefusedException("The document no longer exists.")
+            If expectedFromStatusId > 0 AndAlso expectedFromStatusId <> doc.StatusID Then
+                Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
+            End If
+            RequireTransition(DesktopDataCoordinator.StatusCodeFor(doc.StatusID), "FOR_REVISION", "be returned for revision")
             Dim targetSec As String = If(Not String.IsNullOrWhiteSpace(returnToSection), returnToSection, If(doc IsNot Nothing, doc.AssignedSection, SectionNames.Records))
             Dim directive As New ActionDirective With {
                 .DocumentID = docId,
@@ -162,28 +166,20 @@ Namespace BTA_OSG
             }
 
             Dim forRevisionStatus = _refRepo.GetStatusByCode("FOR_REVISION")
-            Dim statusId As Integer = If(forRevisionStatus IsNot Nothing, forRevisionStatus.StatusID, 5)
+            If forRevisionStatus Is Nothing Then Throw New GuardRefusedException("Required status FOR_REVISION is not configured.")
+            Dim statusId As Integer = forRevisionStatus.StatusID
 
             Dim combinedPunchlist As String = punchlistNotes
             If doc IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(doc.RevisionPunchlist) Then
                 combinedPunchlist = doc.RevisionPunchlist & vbCrLf & "[" & DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm") & "] " & punchlistNotes
             End If
 
-            ' A revision order must not drag a finished document back into the workflow.
-            If doc IsNot Nothing AndAlso DocumentStatus.IsTerminalStatus(DesktopDataCoordinator.StatusCodeFor(doc.StatusID)) Then
-                Throw New GuardRefusedException("This document is already " & DocumentStatus.DisplayName(DesktopDataCoordinator.StatusCodeFor(doc.StatusID)) & " and can no longer be returned for revision.")
-            End If
-
             Using conn = _docRepo.ConnectionFactory.CreateConnection()
                 Using tx = conn.BeginTransaction()
                     Try
                         directive.DirectiveID = _directiveRepo.Insert(directive, tx)
-                        If expectedFromStatusId > 0 Then
-                            Dim applied = _docRepo.UpdateWorkflowStateFromStatus(docId, expectedFromStatusId, statusId, targetSec, combinedPunchlist, "Sec Gen requested revision: " & punchlistNotes, issuedByUserId, transaction:=tx)
-                            If applied = 0 Then Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
-                        Else
-                            _docRepo.UpdateWorkflowState(docId, statusId, targetSec, combinedPunchlist, "Sec Gen requested revision: " & punchlistNotes, issuedByUserId, transaction:=tx)
-                        End If
+                        Dim applied = _docRepo.UpdateWorkflowStateFromStatus(docId, doc.StatusID, statusId, targetSec, combinedPunchlist, "Sec Gen requested revision: " & punchlistNotes, issuedByUserId, transaction:=tx)
+                        If applied = 0 Then Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
                         If _auditService IsNot Nothing Then
                             _auditService.LogEvent("REVISION_REQUESTED", "Directive", docId.ToString(),
                                                    If(doc IsNot Nothing, doc.DocCode, Nothing),
@@ -199,20 +195,20 @@ Namespace BTA_OSG
                 End Using
             End Using
 
-            NotifyPortalStatus(docId, "FOR_REVISION")
             Return directive
         End Function
 
-        Private Sub NotifyPortalStatus(docId As Integer, statusCode As String)
-            If _portalBridge Is Nothing Then Return
-            Try
-                Dim target = DocumentService.ResolvePortalNotificationTarget(_docRepo, docId)
-                If Not String.IsNullOrWhiteSpace(target.ExternalControlNumber) Then
-                    DocumentService.PushPortalStatusSafe(target.ExternalControlNumber, statusCode, _portalBridge, target.ReleaseUrl)
-                End If
-            Catch ex As Exception
-                ' Resilient isolation
-            End Try
+        Private Shared Sub RequirePermission(userId As Integer)
+            If Not SessionManager.ActorHasPermission(userId, RbacPolicy.DIRECTIVE_ISSUE) Then
+                Throw New GuardRefusedException("Your signed-in account does not have permission to perform this action.")
+            End If
         End Sub
+
+        Private Shared Sub RequireTransition(currentCode As String, targetCode As String, action As String)
+            If Not DocumentStatus.CanTransition(currentCode, targetCode) Then
+                Throw New GuardRefusedException("A document in " & DocumentStatus.DisplayName(currentCode) & " cannot " & action & ".")
+            End If
+        End Sub
+
     End Class
 End Namespace

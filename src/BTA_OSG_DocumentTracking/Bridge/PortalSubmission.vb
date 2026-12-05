@@ -15,6 +15,10 @@ Namespace BTA_OSG
         Public Property RequesterEmail As String
         Public Property RequesterPhone As String
         Public Property RequesterGender As String = ""
+        Public Property SubmitterType As String = "individual"
+        Public Property OrganizationName As String = ""
+        Public Property Subcategory As String = ""
+        Public Property Description As String = ""
         Public Property CreatedAt As DateTime
     End Class
 End Namespace

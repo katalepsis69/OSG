@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/db.php';
 require_once __DIR__ . '/../lib/ratelimit.php';
-require_once __DIR__ . '/../lib/release_link.php';
 require_once __DIR__ . '/../lib/session.php';
 portal_session_start();
 
@@ -56,8 +55,8 @@ if ($searchedCn !== '') {
 
                 // 1. Query strictly the public_documents view
                 $stmt = $pdo->prepare(
-                    'SELECT control_number, category, document_title, public_status, release_url, created_at 
-                     FROM public_documents 
+                    'SELECT control_number, category, document_title, public_status, created_at
+                     FROM public_documents
                      WHERE control_number = ?'
                 );
                 $stmt->execute([$normalizedCn]);
@@ -82,8 +81,7 @@ if ($searchedCn !== '') {
                         'found' => true,
                         'status' => (string)$document['public_status'],
                         'count' => count($milestones),
-                        'release_url' => osg_sanitize_public_release_url((string)($document['release_url'] ?? '')),
-                        'html' => render_tracking_receipt($document, $milestones)
+                    'html' => render_tracking_receipt($document, $milestones)
                     ] : ['found' => false]);
                     exit;
                 }
@@ -121,6 +119,7 @@ function get_status_class(string $status): string {
         'approved' => 'portal-status-approved',
         'ready-for-release' => 'portal-status-ready-for-release',
         'rejected' => 'portal-status-rejected',
+        'cancelled' => 'portal-status-rejected',
         default => 'portal-status-default'
     };
 }
@@ -153,7 +152,6 @@ function render_tracking_receipt(array $document, array $milestones): string {
         default => 'BTA OSG Records Section'
     };
     $cnEsc = htmlspecialchars((string)$document['control_number'], ENT_QUOTES, 'UTF-8');
-    $validReleaseUrl = osg_sanitize_public_release_url((string)($document['release_url'] ?? ''));
 
     ob_start();
     ?>
@@ -207,27 +205,13 @@ function render_tracking_receipt(array $document, array $milestones): string {
             <span class="portal-alert-title">Submission Not Approved:</span>
             This submission was not approved for further processing. Please contact the Records Section for assistance.
         </div>
-        <?php elseif (in_array($statusKey, ['ready-for-release', 'approved'], true)): ?>
-            <?php if ($validReleaseUrl !== ''): ?>
-            <div class="portal-alert portal-alert-success" style="margin-top: 1.25rem;" role="region" aria-label="Digital Document Release">
-                <div class="portal-alert-title">Digital Document Release Ready</div>
-                <p style="margin: 0.35rem 0 0.75rem 0;">
-                    Your official digital copy / endorsement is available for download and viewing.
-                </p>
-                <a href="<?= htmlspecialchars($validReleaseUrl, ENT_QUOTES, 'UTF-8') ?>"
-                   target="_blank" rel="noopener noreferrer"
-                   class="portal-btn portal-btn-success">
-                    View / Download Official Copy
-                </a>
-            </div>
-            <?php elseif ($statusKey === 'ready-for-release'): ?>
+        <?php elseif ($statusKey === 'ready-for-release'): ?>
             <div class="portal-alert portal-alert-info" style="margin-top: 1.25rem;" role="status">
-                <div class="portal-alert-title">Digital Document Release Pending Link</div>
+                <div class="portal-alert-title">Digital Document Release</div>
                 <div>
-                    This document is marked Ready for Release. If no digital link appears yet, the Records Section can release your signed copy directly at the counter or attach the digital link shortly.
+                    The Records Section will send the verified requester a private download link when the release is ready.
                 </div>
             </div>
-            <?php endif; ?>
         <?php endif; ?>
 
         <!-- Chronological Milestones History (Complete data preservation) -->
@@ -525,7 +509,6 @@ function render_tracking_receipt(array $document, array $milestones): string {
         var cn = <?= json_encode((string)$document['control_number']) ?>;
         var currentStatus = <?= json_encode((string)$document['public_status']) ?>;
         var currentCount = <?= count($milestones) ?>;
-        var currentReleaseUrl = <?= json_encode(osg_sanitize_public_release_url((string)($document['release_url'] ?? ''))) ?>;
         var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         setInterval(function() {
             if (document.hidden) return;
@@ -533,10 +516,9 @@ function render_tracking_receipt(array $document, array $milestones): string {
                 .then(function(r) { return r.ok ? r.json() : null; })
                 .then(function(d) {
                     if (!d || !d.found || !d.html) return;
-                    if (d.status === currentStatus && d.count === currentCount && (d.release_url || '') === currentReleaseUrl) return;
+                    if (d.status === currentStatus && d.count === currentCount) return;
                     currentStatus = d.status;
                     currentCount = d.count;
-                    currentReleaseUrl = d.release_url || '';
                     var box = document.getElementById('track-receipt-container');
                     if (!box) return;
                     if (reduceMotion) {

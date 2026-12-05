@@ -136,8 +136,9 @@ Namespace BTA_OSG
                 .BackColor = CivicCalmTheme.ColorSurface,
                 .ForeColor = CivicCalmTheme.ColorInk
             }
-            cmbAction.Items.AddRange(DocumentStatus.RouteTargetStatusCodes)
-            cmbAction.SelectedIndex = 0
+            Dim routeTargets = BuildRouteTargets()
+            cmbAction.Items.AddRange(routeTargets)
+            If cmbAction.Items.Count > 0 Then cmbAction.SelectedIndex = 0
             txtRemarks = New TextBox With {
                 .Dock = DockStyle.Fill,
                 .Multiline = True,
@@ -162,6 +163,7 @@ Namespace BTA_OSG
                                         End Sub
 
             btnSave = CivicCalmTheme.CreateIconButton("&Route Document", "arrows-split", backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0, 6, 0, 0))
+            btnSave.Enabled = cmbAction.Items.Count > 0
             AddHandler btnSave.Click, AddressOf OnSave
 
             flwButtons.Controls.AddRange(New Control() {btnCancel, btnSave})
@@ -185,8 +187,29 @@ Namespace BTA_OSG
             Me.ActiveControl = cmbTo
         End Sub
 
+        Private Function BuildRouteTargets() As String()
+            Dim docIds = If(BulkDocIds Is Nothing, New List(Of Integer) From {DocID}, BulkDocIds)
+            Dim allowed As New List(Of String)()
+            For Each target In DocumentStatus.RouteTargetStatusCodes
+                Dim validForAll As Boolean = True
+                For Each id In docIds
+                    Dim rows = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & id.ToString())
+                    If rows.Length = 0 OrElse Not DocumentStatus.CanRouteTransition(rows(0)("CurrentStatus").ToString(), target) Then
+                        validForAll = False
+                        Exit For
+                    End If
+                Next
+                If validForAll Then allowed.Add(target)
+            Next
+            Return allowed.ToArray()
+        End Function
+
         Private Sub OnSave(sender As Object, e As EventArgs)
             Dim toOffice = cmbTo.Text.Trim()
+            If cmbAction.SelectedIndex < 0 Then
+                MessageBox.Show("No workflow route is available for this document state.", "Route Not Available", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
             If String.IsNullOrWhiteSpace(toOffice) Then
                 MessageBox.Show("Please enter the destination office (To Office).", "Validation Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 cmbTo.Focus()

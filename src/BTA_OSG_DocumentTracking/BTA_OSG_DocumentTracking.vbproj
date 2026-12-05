@@ -126,6 +126,15 @@
     <EmbeddedResource Include="..\..\db\scripts\017_add_directive_assignee.sql">
       <LogicalName>osgsql.017_add_directive_assignee.sql</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\018_add_rejected_status.sql">
+      <LogicalName>osgsql.018_add_rejected_status.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\019_portal_intake_snapshots.sql">
+      <LogicalName>osgsql.019_portal_intake_snapshots.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\020_portal_status_outbox.sql">
+      <LogicalName>osgsql.020_portal_status_outbox.sql</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

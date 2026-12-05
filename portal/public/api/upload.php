@@ -6,7 +6,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/bridge_auth.php';
-require_once __DIR__ . '/../../lib/release_link.php';
+require_once __DIR__ . '/../../lib/db.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -60,7 +60,7 @@ if ($magic !== '%PDF-') {
 
 try {
     $pdo = get_db();
-    $docStmt = $pdo->prepare('SELECT id FROM documents WHERE control_number = ?');
+    $docStmt = $pdo->prepare('SELECT id, requester_email, COALESCE(requester_name, \'Requester\') AS requester_name, public_status FROM documents WHERE control_number = ?');
     $docStmt->execute([$controlNumber]);
     $doc = $docStmt->fetch();
 
@@ -88,27 +88,44 @@ try {
         @file_put_contents($htaccessPath, "Require all denied\n");
     }
 
-    $safePrefix = preg_replace('/[^A-Z0-9\-]/', '_', $controlNumber);
-    foreach (glob($releasesDir . DIRECTORY_SEPARATOR . $safePrefix . '_*.pdf') ?: [] as $staleFile) {
-        @unlink($staleFile);
+    // Upload before the release step so the document has a PDF when it becomes
+    // Ready for Release; delivery is queued only from that final status.
+    if (!in_array($doc['public_status'], ['For Processing', 'Ready for Release'], true) ||
+        !filter_var((string)$doc['requester_email'], FILTER_VALIDATE_EMAIL)) {
+        http_response_code(409);
+        echo json_encode(['success' => false, 'error' => 'Verified requester release is not available for this document.'], JSON_UNESCAPED_SLASHES);
+        exit;
     }
 
-    $storedFile = $safePrefix . '_' . bin2hex(random_bytes(6)) . '.pdf';
+    $storedFile = bin2hex(random_bytes(24)) . '.pdf';
     $destPath = $releasesDir . DIRECTORY_SEPARATOR . $storedFile;
     if (!@move_uploaded_file($tmpPath, $destPath) && !@copy($tmpPath, $destPath)) {
         throw new RuntimeException('Unable to store uploaded PDF.');
     }
 
-    $sig = osg_sign_release_token($controlNumber, $storedFile);
-    $releaseUrl = 'download.php?cn=' . rawurlencode($controlNumber) . '&f=' . rawurlencode($storedFile) . '&sig=' . $sig;
-
-    $upd = $pdo->prepare('UPDATE documents SET release_url = ? WHERE id = ?');
-    $upd->execute([$releaseUrl, (int)$doc['id']]);
+    try {
+        $pdo->beginTransaction();
+        $lock = $pdo->prepare('SELECT id FROM documents WHERE id = ? AND public_status IN (\'For Processing\', \'Ready for Release\') FOR UPDATE');
+        $lock->execute([(int)$doc['id']]);
+        if (!$lock->fetch()) throw new RuntimeException('Release status changed during upload.');
+        $pdo->prepare('UPDATE release_files SET is_current = 0 WHERE document_id = ? AND is_current = 1')->execute([(int)$doc['id']]);
+        $pdo->prepare('UPDATE release_tokens SET revoked_at = NOW() WHERE document_id = ? AND consumed_at IS NULL AND revoked_at IS NULL')->execute([(int)$doc['id']]);
+        $ins = $pdo->prepare('INSERT INTO release_files (document_id, stored_name, sha256, file_size, is_current) VALUES (?, ?, ?, ?, 1)');
+        $ins->execute([(int)$doc['id'], $storedFile, hash_file('sha256', $destPath), $size]);
+        $fileId = (int)$pdo->lastInsertId();
+        $delivery = $pdo->prepare('INSERT INTO release_deliveries (document_id, file_id, recipient_email, status) VALUES (?, ?, ?, \'queued\')');
+        $delivery->execute([(int)$doc['id'], $fileId, (string)$doc['requester_email']]);
+        $pdo->commit();
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        @unlink($destPath);
+        throw $ex;
+    }
 
     echo json_encode([
         'success' => true,
         'control_number' => $controlNumber,
-        'release_url' => $releaseUrl
+        'delivery' => 'queued'
     ], JSON_UNESCAPED_SLASHES);
 } catch (Throwable $ex) {
     http_response_code(500);

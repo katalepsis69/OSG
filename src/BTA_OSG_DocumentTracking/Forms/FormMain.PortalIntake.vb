@@ -370,7 +370,7 @@ Namespace BTA_OSG
 
             Dim userId As Integer = CurrentStaffUserId()
             Dim docCode = EmbeddedDB.GenerateDocCode(submission.Category)
-            Dim origin = submission.RequesterName & " (" & submission.RequesterEmail & ")"
+            Dim origin = "Public Portal Intake"
             Dim dest = SectionNames.SGOffice
             Dim assignedSection = DocumentService.GetDefaultSectionForCategory(submission.Category)
             Dim lastAction = "Imported from Public Portal and routed to " & assignedSection
@@ -419,7 +419,14 @@ Namespace BTA_OSG
                     externalControlNumber:=submission.ControlNumber,
                     isOffline:=True,
                     createdByUserId:=userId,
-                    requesterGender:=submission.RequesterGender)
+                    requesterGender:=submission.RequesterGender,
+                    requesterName:=submission.RequesterName,
+                    requesterEmail:=submission.RequesterEmail,
+                    requesterPhone:=submission.RequesterPhone,
+                    submitterType:=submission.SubmitterType,
+                    organizationName:=submission.OrganizationName,
+                    subcategory:=submission.Subcategory,
+                    description:=submission.Description)
 
                 EmbeddedDB.LogAudit(staffName, $"Imported External Portal Submission [{submission.ControlNumber}] as {docCode} (Routed to {assignedSection})", isOffline:=True, userId:=userId, actionType:="PORTAL_IMPORTED")
             End If
@@ -431,7 +438,7 @@ Namespace BTA_OSG
             ' "routed to you" chime back at the importing desk.
             MarkDocumentAsOwn(docCode)
             Dim portalNotified As Boolean = False
-            If AppStartup.PortalBridgeClient IsNot Nothing Then
+            If sqlImported AndAlso AppStartup.PortalBridgeClient IsNot Nothing Then
                 Try
                     portalNotified = Await AppStartup.PortalBridgeClient.AcknowledgeImportAsync(submission.ControlNumber)
                 Catch ackEx As Exception

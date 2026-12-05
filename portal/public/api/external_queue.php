@@ -26,10 +26,14 @@ try {
             d.control_number,
             d.category,
             d.document_title,
-            r.full_name AS requester_name,
-            r.email AS requester_email,
-            r.phone AS requester_phone,
-            r.gender AS requester_gender,
+             COALESCE(d.requester_name, r.full_name) AS requester_name,
+             COALESCE(d.requester_email, r.email) AS requester_email,
+             COALESCE(d.requester_phone, r.phone) AS requester_phone,
+             COALESCE(d.requester_gender, r.gender) AS requester_gender,
+             COALESCE(d.submitter_type, 'individual') AS submitter_type,
+             COALESCE(d.organization_name, '') AS organization_name,
+             COALESCE(d.subcategory, '') AS subcategory,
+             COALESCE(d.description, '') AS description,
             d.created_at
          FROM documents d
          JOIN requesters r ON d.requester_id = r.id

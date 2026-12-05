@@ -545,6 +545,8 @@ Namespace BTA_OSG
                 Return (False, "Approval transition failed.")
             End If
 
+            EmbeddedDB.AddRoutingLog(docId, SectionNames.Records, SectionNames.Records, "Sittie K. Amin", "IN_PROGRESS", "Processing started.")
+
             ' Records Section releases
             EmbeddedDB.ReleaseDocument(docId, "Sittie K. Amin", "Released to Ministry of Finance")
             checkRow = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId)(0)

@@ -135,6 +135,9 @@ Namespace BTA_OSG
             btnApprove = CivicCalmTheme.CreateIconButton("&Approve", "check", 14, backColor:=CivicCalmTheme.ColorPrimary, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
             AddHandler btnApprove.Click, AddressOf OnApprove
 
+            btnReject = CivicCalmTheme.CreateIconButton("Re&ject", "x", 14, backColor:=CivicCalmTheme.ColorBadgeRevisionBg, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            AddHandler btnReject.Click, AddressOf OnReject
+
             btnResubmit = CivicCalmTheme.CreateIconButton("Re&submit", "arrow-clockwise", 14, backColor:=CivicCalmTheme.ColorInfo, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
             AddHandler btnResubmit.Click, AddressOf OnResubmit
 
@@ -170,7 +173,7 @@ Namespace BTA_OSG
 
             Me.CancelButton = btnClose
 
-            Dim barButtons = New Button() {btnRequestRevision, btnApprove, btnResubmit, btnRelease, btnArchive, btnReopen, btnRoute, btnMove, btnAttachLink, btnLaunchPdf, btnRoutingSlip, btnVoid, btnClose}
+            Dim barButtons = New Button() {btnRequestRevision, btnApprove, btnReject, btnResubmit, btnRelease, btnArchive, btnReopen, btnRoute, btnMove, btnAttachLink, btnLaunchPdf, btnRoutingSlip, btnVoid, btnClose}
             For Each b In barButtons
                 b.Padding = New Padding(6, 0, 8, 0)
             Next

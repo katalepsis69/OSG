@@ -33,6 +33,7 @@ $errorMessage = null;
 $successMessage = null;
 $verifiedDocument = null;
 $receiptMailOk = null; // null = no send attempt this request (revisit); true/false = actual result
+$duplicateNeedsConfirm = false;
 
 // Suffix alphabet: 31 characters (excluding I, L, O, 0, 1 for visual readability)
 const SUFFIX_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -166,10 +167,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!isset($_POST['action']) || $_POST
                     $errorMessage = 'Incorrect code. Maximum verification attempts reached. Please request a new code.';
                 }
             } else {
+                // The code is correct. Before consuming it, warn about a likely repeat
+                // request in the last 24 hours. The person must confirm it is separate.
+                // No earlier control number, title, or progress is shown.
+                if ((string)($_POST['confirm_separate'] ?? '') !== '1') {
+                    $dupStmt = $pdo->prepare(
+                        "SELECT 1 FROM documents d
+                         JOIN requesters r ON r.id = d.requester_id
+                         WHERE COALESCE(d.requester_email, r.email) = ?
+                           AND d.category = ?
+                           AND COALESCE(d.subcategory, '') = ?
+                           AND LOWER(REGEXP_REPLACE(TRIM(d.document_title), '\\\\s+', ' ')) = LOWER(REGEXP_REPLACE(TRIM(?), '\\\\s+', ' '))
+                           AND d.created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
+                         LIMIT 1"
+                    );
+                    $dupStmt->execute([
+                        (string)$submission['email'],
+                        (string)$submission['category'],
+                        (string)($submission['subcategory'] ?? ''),
+                        (string)$submission['document_title']
+                    ]);
+                    $duplicateNeedsConfirm = (bool)$dupStmt->fetchColumn();
+                }
+
+                if (!$duplicateNeedsConfirm) {
                 // OTP verified successfully: Execute atomic registration transaction
                 unset($_SESSION['dev_last_otp']);
                 @unlink(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'bta_dev_otp_' . $token);
                 $pdo->beginTransaction();
+
+                // Lock both records before consuming the code. Two correct requests can
+                // pass the read above, but only the transaction holding these locks may
+                // create the document snapshot.
+                $lockedOtpStmt = $pdo->prepare('SELECT * FROM otp_codes WHERE id = ? FOR UPDATE');
+                $lockedOtpStmt->execute([$otpRecord['id']]);
+                $lockedOtp = $lockedOtpStmt->fetch();
+                $lockedSubStmt = $pdo->prepare('SELECT * FROM pending_submissions WHERE id = ? FOR UPDATE');
+                $lockedSubStmt->execute([$token]);
+                $lockedSubmission = $lockedSubStmt->fetch();
+                if (!$lockedOtp || !$lockedSubmission || $lockedSubmission['status'] !== 'pending' ||
+                    $lockedOtp['consumed_at'] !== null || !password_verify($enteredCode, (string)$lockedOtp['code_hash'])) {
+                    $otpAlreadyUsed = true;
+                    throw new RuntimeException('Verification was consumed by a concurrent request.');
+                }
+                $submission = $lockedSubmission;
 
                 // 1. Mark OTP as consumed. The conditional guard makes a double submit
                 // from two concurrent correct entries single-winner: the loser's update
@@ -208,7 +249,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!isset($_POST['action']) || $_POST
                 $reqStmt = $pdo->prepare('SELECT id FROM requesters WHERE email = ?');
                 $reqStmt->execute([$submission['email']]);
                 $requesterId = $reqStmt->fetchColumn();
-                $gender = (string)($submission['gender'] ?? 'Prefer not to say');
+                $gender = (string)($submission['gender'] ?? '');
 
                 if ($requesterId === false) {
                     $insReq = $pdo->prepare(
@@ -225,16 +266,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!isset($_POST['action']) || $_POST
 
                 // 5. Insert Document
                 $docStmt = $pdo->prepare(
-                    'INSERT INTO documents (control_number, category, document_title, requester_id, public_status, created_at)
-                     VALUES (?, ?, ?, ?, \'Received\', NOW())'
+                    'INSERT INTO documents (control_number, category, document_title, requester_id, submission_id,
+                      requester_name, requester_email, requester_phone, requester_gender, submitter_type,
+                      organization_name, subcategory, description, public_status, portal_revision, created_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'Received\', 0, NOW())'
                 );
-                $docStmt->execute([$controlNumber, $category, $submission['document_title'], $requesterId]);
+                $docStmt->execute([
+                    $controlNumber, $category, $submission['document_title'], $requesterId, $token,
+                    $submission['full_name'], $submission['email'], $submission['phone'], $gender,
+                    $submission['submitter_type'], $submission['organization_name'], $submission['subcategory'], $submission['description']
+                ]);
                 $documentId = (int)$pdo->lastInsertId();
 
                 // 6. Insert initial Received milestone
                 $msStmt = $pdo->prepare(
-                    'INSERT INTO public_milestones (document_id, public_status, created_at, notified_at)
-                     VALUES (?, \'Received\', NOW(), NOW())'
+                    'INSERT INTO public_milestones (document_id, revision, public_status, created_at, notified_at)
+                     VALUES (?, 0, \'Received\', NOW(), NOW())'
                 );
                 $msStmt->execute([$documentId]);
 
@@ -309,6 +356,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!isset($_POST['action']) || $_POST
                     'created_at' => date('Y-m-d H:i:s') . ' UTC',
                     'track_url' => $trackUrl
                 ];
+                }
             }
         } catch (Throwable $ex) {
             if ($pdo && $pdo->inTransaction()) {
@@ -330,14 +378,10 @@ if (!$verifiedDocument && $submission['status'] === 'verified') {
     if (!hash_equals((string)($_SESSION['pending_token'] ?? ''), $token)) {
         $receiptLocked = true;
     } else {
-        $existingStmt = $pdo->prepare(
-            'SELECT d.*, r.full_name, r.email, r.phone
-             FROM documents d
-             JOIN requesters r ON d.requester_id = r.id
-             WHERE r.email = ? AND d.document_title = ?
-             ORDER BY d.id DESC LIMIT 1'
-        );
-        $existingStmt->execute([$submission['email'], $submission['document_title']]);
+        $existingStmt = $pdo->prepare('SELECT d.*, COALESCE(d.requester_name, r.full_name) AS full_name,
+             COALESCE(d.requester_email, r.email) AS email, COALESCE(d.requester_phone, r.phone) AS phone
+             FROM documents d JOIN requesters r ON d.requester_id = r.id WHERE d.submission_id = ? LIMIT 1');
+        $existingStmt->execute([$token]);
         $existingDoc = $existingStmt->fetch();
         if ($existingDoc) {
             $trackUrl = defined('PORTAL_BASE_URL')
@@ -583,6 +627,24 @@ function format_pst_time(string $utcTimeStr): string {
                     </div>
                 <?php endif; ?>
 
+                <?php if ($duplicateNeedsConfirm): ?>
+                <div class="portal-alert portal-alert-warning" role="alert">
+                    <span class="portal-alert-title">Possible repeat request:</span>
+                    You submitted a request with the same email, category, and title in the last 24 hours.
+                    If this is a new, separate request, confirm below. If you meant to send the same request again,
+                    wait for the earlier receipt instead.
+                </div>
+                <form action="verify.php" method="POST">
+                    <input type="hidden" name="token" value="<?= htmlspecialchars($token, ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="action" value="verify">
+                    <input type="hidden" name="confirm_separate" value="1">
+                    <input type="hidden" name="otp_code" value="<?= htmlspecialchars($enteredCode, ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(portal_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
+                    <button type="submit" class="portal-btn portal-btn-primary portal-btn-block">
+                        Yes, submit as a separate request
+                    </button>
+                </form>
+                <?php else: ?>
                 <form action="verify.php" method="POST"
                       onsubmit="if (this.dataset.busy) { return false; } this.dataset.busy = '1'; var b = this.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Verifying...'; }">
                     <input type="hidden" name="token" value="<?= htmlspecialchars($token, ENT_QUOTES, 'UTF-8') ?>">
@@ -607,6 +669,7 @@ function format_pst_time(string $utcTimeStr): string {
                         </button>
                     </div>
                 </form>
+                <?php endif; ?>
 
                 <div style="margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border); text-align: center;">
                     <form action="verify.php" method="POST" id="resendForm"

@@ -344,7 +344,10 @@ Namespace BTA_OSG
             If Program.Coordinator Is Nothing Then Return
             If System.Threading.Interlocked.CompareExchange(_sqlSyncInFlight, 1, 0) <> 0 Then Return
             Try
-                Await Task.Run(Sub() Program.Coordinator.SyncOfflineOutbox())
+                Await Task.Run(Async Function()
+                                   Program.Coordinator.SyncOfflineOutbox()
+                                   Await Program.Coordinator.PushPortalStatusOutboxAsync().ConfigureAwait(False)
+                               End Function)
                 Dim snapshot = Await Task.Run(Function() Program.Coordinator.BuildSqlSnapshot())
                 If snapshot Is Nothing OrElse Me.IsDisposed Then Return
                 ApplySqlMirror(snapshot)

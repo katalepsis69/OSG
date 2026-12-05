@@ -74,6 +74,25 @@ Namespace BTA_OSG
             Return Nothing
         End Function
 
+        Public Function GetStatusById(statusId As Integer) As DocumentStatus
+            Using conn = _connectionFactory.CreateConnection()
+                Using cmd = New SqlCommand("SELECT StatusID, StatusCode, StatusName, IsActive FROM tbl_DocumentStatuses WHERE StatusID = @id", conn)
+                    cmd.Parameters.AddWithValue("@id", statusId)
+                    Using reader = cmd.ExecuteReader()
+                        If reader.Read() Then
+                            Return New DocumentStatus With {
+                                .StatusID = Convert.ToInt32(reader("StatusID")),
+                                .StatusCode = Convert.ToString(reader("StatusCode")),
+                                .StatusName = Convert.ToString(reader("StatusName")),
+                                .IsActive = Convert.ToBoolean(reader("IsActive"))
+                            }
+                        End If
+                    End Using
+                End Using
+            End Using
+            Return Nothing
+        End Function
+
         Public Function GetDocumentTypeByCode(code As String) As DocumentType
             Using conn = _connectionFactory.CreateConnection()
                 Dim sql = "SELECT DocumentTypeID, TypeCode, TypeName, Prefix, IsActive, SortOrder FROM tbl_DocumentTypes WHERE TypeCode = @code"

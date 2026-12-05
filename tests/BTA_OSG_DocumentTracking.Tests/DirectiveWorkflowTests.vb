@@ -73,6 +73,9 @@ Namespace BTA_OSG.Tests
             Assert.AreEqual("APPROVED", rows(0)("CurrentStatus").ToString())
             Assert.AreEqual("Records Section", rows(0)("AssignedSection").ToString())
 
+            ' Records starts processing before release can close the request.
+            EmbeddedDB.AddRoutingLog(docId, "Records Section", "Records Section", "Sittie K. Amin", "IN_PROGRESS", "Processing started.")
+
             ' Records Section releases
             EmbeddedDB.ReleaseDocument(docId, "Sittie K. Amin", "Transmitted to recipient office.")
             rows = dt.Select("DocumentID = " & docId)

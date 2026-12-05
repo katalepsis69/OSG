@@ -45,7 +45,7 @@ Namespace BTA_OSG
         ''' a unique-key collision with another workstation's sequence. requesterGender
         ''' carries the portal-captured field so a replayed offline import keeps it.
         ''' </summary>
-        Public Function RegisterDocumentWithWorkflow(title As String, typeCode As String, flowDirection As String, originOffice As String, destOffice As String, targetDeadline As DateTime?, googleDriveUrl As String, remarks As String, registeredByUserId As Integer, Optional receivedDate As DateTime? = Nothing, Optional transaction As Microsoft.Data.SqlClient.SqlTransaction = Nothing, Optional externalControlNumber As String = "", Optional preferredDocCode As String = "", Optional requesterGender As String = "") As Document
+        Public Function RegisterDocumentWithWorkflow(title As String, typeCode As String, flowDirection As String, originOffice As String, destOffice As String, targetDeadline As DateTime?, googleDriveUrl As String, remarks As String, registeredByUserId As Integer, Optional receivedDate As DateTime? = Nothing, Optional transaction As Microsoft.Data.SqlClient.SqlTransaction = Nothing, Optional externalControlNumber As String = "", Optional preferredDocCode As String = "", Optional requesterGender As String = "", Optional requesterName As String = "", Optional requesterEmail As String = "", Optional requesterPhone As String = "", Optional submitterType As String = "", Optional organizationName As String = "", Optional subcategory As String = "", Optional description As String = "") As Document
             If String.IsNullOrWhiteSpace(title) Then Throw New ArgumentException("Title is required.")
             Dim prefix As String = If(String.IsNullOrWhiteSpace(typeCode), "DOC", typeCode.Trim().ToUpperInvariant())
             If prefix = "REG_COMM" Then prefix = "COMM"
@@ -76,7 +76,14 @@ Namespace BTA_OSG
                 .RegisteredByUserID = registeredByUserId,
                 .RegisteredAtUTC = DateTime.UtcNow,
                 .ExternalControlNumber = externalControlNumber,
-                .RequesterGender = requesterGender
+                .RequesterGender = requesterGender,
+                .RequesterName = requesterName,
+                .RequesterEmail = requesterEmail,
+                .RequesterPhone = requesterPhone,
+                .SubmitterType = submitterType,
+                .OrganizationName = organizationName,
+                .Subcategory = subcategory,
+                .Description = description
             }
 
             If Not String.IsNullOrWhiteSpace(preferredDocCode) Then
@@ -121,22 +128,24 @@ Namespace BTA_OSG
         End Function
 
         Public Shared Function MapToPublicStatus(statusCode As String) As String
-            If String.IsNullOrWhiteSpace(statusCode) Then Return "Received"
+            If String.IsNullOrWhiteSpace(statusCode) Then Return ""
             Select Case statusCode.Trim().ToUpperInvariant()
                 Case "RECEIVED"
                     Return "Received"
                 Case "FOR_REVIEW", "PENDING_REVIEW", "PENDING_SG"
                     Return "Under Review"
-                Case "ROUTED", "IN_PROGRESS", "FOR_REVISION", "REVISION_REQUESTED", "PROCESSING"
+                Case "ROUTED", "IN_PROGRESS", "PROCESSING"
                     Return "For Processing"
+                Case "FOR_REVISION", "REVISION_REQUESTED"
+                    Return "Under Review"
                 Case "APPROVED"
                     Return "Approved"
                 Case "RELEASED", "FILED", "COMPLETED", "ARCHIVED"
                     Return "Ready for Release"
                 Case "REJECTED", "CANCELLED"
-                    Return "Rejected"
+                    Return If(statusCode.Trim().Equals("CANCELLED", StringComparison.OrdinalIgnoreCase), "Cancelled", "Rejected")
                 Case Else
-                    Return "Received"
+                    Return ""
             End Select
         End Function
 
@@ -167,7 +176,7 @@ Namespace BTA_OSG
             Dim receivedStatus = _refRepo.GetStatusByCode("RECEIVED")
             Dim statusId As Integer = If(receivedStatus IsNot Nothing, receivedStatus.StatusID, 1)
 
-            Dim origin = If(Not String.IsNullOrWhiteSpace(submission.RequesterName), submission.RequesterName & " (" & submission.RequesterEmail & ")", "Public Portal Intake")
+            Dim origin = "Public Portal Intake"
 
             Dim doc As New Document With {
                 .Title = submission.DocumentTitle,
@@ -178,12 +187,19 @@ Namespace BTA_OSG
                 .AssignedSection = assignedSec,
                 .StatusID = statusId,
                 .ReceivedDate = submission.CreatedAt,
-                .Remarks = "Imported from Public Intake Portal. Submitter: " & submission.RequesterName & " (" & submission.RequesterEmail & ", " & submission.RequesterPhone & "). Gender: " & If(String.IsNullOrWhiteSpace(submission.RequesterGender), "Prefer not to say", submission.RequesterGender) & ". External CN: " & submission.ControlNumber,
+                .Remarks = "Imported from Public Intake Portal. External CN: " & submission.ControlNumber,
                 .LastActionTaken = "Imported from Public Portal and routed to " & assignedSec,
                 .RegisteredByUserID = registeredByUserId,
                 .RegisteredAtUTC = DateTime.UtcNow,
                 .ExternalControlNumber = submission.ControlNumber,
-                .RequesterGender = If(String.IsNullOrWhiteSpace(submission.RequesterGender), "", submission.RequesterGender)
+                .RequesterGender = If(String.IsNullOrWhiteSpace(submission.RequesterGender), "", submission.RequesterGender),
+                .RequesterName = submission.RequesterName,
+                .RequesterEmail = submission.RequesterEmail,
+                .RequesterPhone = submission.RequesterPhone,
+                .SubmitterType = submission.SubmitterType,
+                .OrganizationName = submission.OrganizationName,
+                .Subcategory = submission.Subcategory,
+                .Description = submission.Description
             }
 
             ' The document row, its workflow state, the routing log, and the initial storage
@@ -244,66 +260,5 @@ Namespace BTA_OSG
             Return doc
         End Function
 
-        Public Shared Function SanitizePublicReleaseUrl(url As String) As String
-            If String.IsNullOrWhiteSpace(url) Then Return ""
-            Dim trimmed = url.Trim()
-            ' Portal-hosted signed download URLs generated by upload.php are relative and HMAC-verified.
-            If trimmed.StartsWith("download.php?", StringComparison.Ordinal) AndAlso trimmed.Contains("&sig=", StringComparison.Ordinal) Then
-                Return trimmed
-            End If
-            If Not trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) Then Return ""
-            Dim err As String = ""
-            Return If(EmbeddedDB.ValidateGDriveURL(trimmed, err), trimmed, "")
-        End Function
-
-        ''' <summary>
-        ''' Safe, non-blocking fire-and-forget public portal status push conforming to the isolation invariant:
-        ''' No portal network failure or outage may ever crash or block internal workflows.
-        ''' </summary>
-        Public Shared Sub PushPortalStatusSafe(externalControlNumber As String, statusCode As String, Optional portalBridge As IPortalBridge = Nothing, Optional releaseUrl As String = Nothing)
-            If String.IsNullOrWhiteSpace(externalControlNumber) Then Return
-            Dim bridge = If(portalBridge, AppStartup.PortalBridgeClient)
-            If bridge Is Nothing Then Return
-            Dim publicStatus = MapToPublicStatus(statusCode)
-            Dim safeReleaseUrl = If(publicStatus = "Approved" OrElse publicStatus = "Ready for Release", SanitizePublicReleaseUrl(releaseUrl), "")
-            Task.Run(Async Function()
-                         Try
-                             Await bridge.PushPublicStatusAsync(externalControlNumber, publicStatus, safeReleaseUrl).ConfigureAwait(False)
-                         Catch ex As Exception
-                             ' Resilient isolation invariant
-                         End Try
-                     End Function)
-        End Sub
-
-        ''' <summary>
-        ''' The external control number a portal push is keyed on (and validated public
-        ''' HTTPS release URL when attached): SQL row first, falling back to the cache.
-        ''' </summary>
-        Friend Shared Function ResolvePortalNotificationTarget(docRepo As DocumentRepository, docId As Integer) As (ExternalControlNumber As String, ReleaseUrl As String)
-            Dim extCn As String = ""
-            Dim gdriveUrl As String = ""
-            Try
-                Dim doc = docRepo.GetById(docId)
-                If doc IsNot Nothing Then
-                    extCn = doc.ExternalControlNumber
-                    gdriveUrl = doc.GoogleDriveUrl
-                End If
-            Catch
-                ' Offline fallback
-            End Try
-
-            If String.IsNullOrWhiteSpace(extCn) Then
-                Dim rows = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId)
-                If rows.Length > 0 Then
-                    If rows(0).Table.Columns.Contains("ExternalControlNumber") AndAlso Not IsDBNull(rows(0)("ExternalControlNumber")) Then
-                        extCn = rows(0)("ExternalControlNumber").ToString()
-                    End If
-                    If String.IsNullOrWhiteSpace(gdriveUrl) AndAlso rows(0).Table.Columns.Contains("GDriveURL") AndAlso Not IsDBNull(rows(0)("GDriveURL")) Then
-                        gdriveUrl = rows(0)("GDriveURL").ToString()
-                    End If
-                End If
-            End If
-            Return (extCn, SanitizePublicReleaseUrl(gdriveUrl))
-        End Function
     End Class
 End Namespace

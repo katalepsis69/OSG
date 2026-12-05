@@ -34,6 +34,7 @@ Namespace BTA_OSG
         Private btnRequestRevision As Button
         Private btnResubmit As Button
         Private btnApprove As Button
+        Private btnReject As Button
         Private btnRelease As Button
         Private btnArchive As Button
         Private btnReopen As Button

@@ -18,13 +18,21 @@ Public Class QolDataTests
     <TestMethod>
     Public Sub FilterableStatusCodes_DerivesFromCanonicalLists()
         Dim codes = DocumentStatus.FilterableStatusCodes
-        ' RECEIVED (the registration default) plus every routing target plus CANCELLED.
+        ' RECEIVED plus every routing target, FOR_REVISION, APPROVED, and every terminal state.
         Assert.IsTrue(codes.Contains("RECEIVED"), "the registration default is filterable")
-        Assert.IsTrue(codes.Contains("CANCELLED"), "the voided end state is filterable")
+        Assert.IsTrue(codes.Contains("FOR_REVISION"), "revision state is filterable")
+        Assert.IsTrue(codes.Contains("APPROVED"), "approved state is filterable")
         For Each target As String In DocumentStatus.RouteTargetStatusCodes
             Assert.IsTrue(codes.Contains(target), target & " must ride along from the canonical route list")
         Next
-        Assert.AreEqual(DocumentStatus.RouteTargetStatusCodes.Length + 2, codes.Length, "derived, never restated: route targets plus the two bookends")
+        For Each terminal As String In DocumentStatus.TerminalStatusCodes
+            Assert.IsTrue(codes.Contains(terminal), terminal & " must ride along from the canonical terminal list")
+        Next
+        Dim expectedCount = New String() {"RECEIVED", "FOR_REVISION", "APPROVED"}.
+            Concat(DocumentStatus.RouteTargetStatusCodes).
+            Concat(DocumentStatus.TerminalStatusCodes).
+            Distinct().Count()
+        Assert.AreEqual(expectedCount, codes.Length, "derived, never restated: canonical workflow statuses")
         Assert.AreEqual(codes.Length, codes.Distinct().Count(), "no duplicate codes")
     End Sub
 

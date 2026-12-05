@@ -16,6 +16,19 @@ Namespace BTA_OSG
             Dim extCn As String = ""
             Dim releaseUrl As String = ""
             SyncLock _syncLock
+                Dim docRows = DataSet.Tables("Documents").Select("DocumentID = " & docId)
+                If docRows.Length = 0 Then Throw New InvalidOperationException("The document no longer exists.")
+                If directive = "REVISION_REQUESTED" Then
+                    targetCode = "FOR_REVISION"
+                ElseIf directive = "APPROVED" Then
+                    targetCode = "APPROVED"
+                ElseIf directive = DesktopDataCoordinator.DirectiveNameApproveArchive Then
+                    targetCode = "ARCHIVED"
+                End If
+                If targetCode.Length > 0 Then
+                    RequireTransition(docRows(0), targetCode, "receive this directive")
+                End If
+
                 Dim dt = DataSet.Tables("Directives")
                 Dim r = dt.NewRow()
                 r("DocumentID") = docId
@@ -29,25 +42,14 @@ Namespace BTA_OSG
                 If dt.Columns.Contains("PendingSync") Then r("PendingSync") = isOffline
                 dt.Rows.Add(r)
 
-                Dim docRows = DataSet.Tables("Documents").Select("DocumentID = " & docId)
                 If docRows.Length > 0 Then
                     ' Only directives with a real status outcome move the status column; the
                     ' directive text itself belongs in LastActionTaken. Free text in
                     ' CurrentStatus replayed to a RECEIVED fallback corrupted the status.
                     ' "Approved & Archived" maps to ARCHIVED to match the connected path,
                     ' where the APPROVE_ARCHIVE type's ResultStatusID is the archived status.
-                    If directive = "REVISION_REQUESTED" Then
-                        targetCode = "FOR_REVISION"
-                    ElseIf directive = "APPROVED" Then
-                        targetCode = "APPROVED"
-                    ElseIf directive = DesktopDataCoordinator.DirectiveNameApproveArchive Then
-                        targetCode = "ARCHIVED"
-                    End If
                     If targetCode.Length > 0 Then
                         Dim currentCode = docRows(0)("CurrentStatus").ToString().Trim().ToUpperInvariant()
-                        If DocumentStatus.IsTerminalStatus(currentCode) AndAlso currentCode <> targetCode Then
-                            Throw New InvalidOperationException("This document is already " & DocumentStatus.DisplayName(currentCode) & " and can no longer receive this directive.")
-                        End If
                         docRows(0)("CurrentStatus") = targetCode
                         extCn = RowString(docRows(0), "ExternalControlNumber")
                         releaseUrl = RowString(docRows(0), "GDriveURL")
@@ -62,9 +64,6 @@ Namespace BTA_OSG
                 MarkDirty()
             End SyncLock
 
-            If targetCode.Length > 0 Then
-                PushPortalStatusFor(extCn, targetCode, releaseUrl)
-            End If
         End Sub
 
         Public Shared Sub AddRoutingLog(docId As Integer, fromOffice As String, toOffice As String, routedBy As String, action As String, remarks As String, Optional isOffline As Boolean = True, Optional routedByUserId As Integer = 1)
@@ -72,6 +71,15 @@ Namespace BTA_OSG
             Dim extCn As String = ""
             Dim releaseUrl As String = ""
             SyncLock _syncLock
+                Dim docRows = DataSet.Tables("Documents").Select("DocumentID = " & docId)
+                If docRows.Length = 0 Then Throw New InvalidOperationException("The document no longer exists.")
+                Dim actionCode = If(action, "").Trim().ToUpperInvariant()
+                If Array.IndexOf(DocumentStatus.RouteTargetStatusCodes, actionCode) >= 0 Then
+                    If Not DocumentStatus.CanRouteTransition(docRows(0)("CurrentStatus").ToString(), actionCode) Then
+                        Throw New InvalidOperationException("A document in " & DocumentStatus.DisplayName(docRows(0)("CurrentStatus").ToString()) & " cannot be routed to " & DocumentStatus.DisplayName(actionCode) & ".")
+                    End If
+                End If
+
                 Dim dt = DataSet.Tables("RoutingLogs")
                 Dim r = dt.NewRow()
                 r("DocumentID") = docId
@@ -85,7 +93,6 @@ Namespace BTA_OSG
                 If dt.Columns.Contains("PendingSync") Then r("PendingSync") = isOffline
                 dt.Rows.Add(r)
 
-                Dim docRows = DataSet.Tables("Documents").Select("DocumentID = " & docId)
                 If docRows.Length > 0 Then
                     docRows(0)("OriginatingOffice") = fromOffice
                     docRows(0)("DestinationOffice") = toOffice
@@ -97,15 +104,7 @@ Namespace BTA_OSG
                     ' and must not be overridden here. AssignedSection also stays untouched:
                     ' ReleaseDocument sets "Archived / Released", which a destination office
                     ' must not overwrite.
-                    Dim actionCode = If(action, "").Trim().ToUpperInvariant()
                     If Array.IndexOf(DocumentStatus.RouteTargetStatusCodes, actionCode) >= 0 Then
-                        Dim currentCode = docRows(0)("CurrentStatus").ToString().Trim().ToUpperInvariant()
-                        ' Re-logging the status the document already sits in is the internal
-                        ' transitions re-recording their own target; moving a terminal
-                        ' document anywhere else reopens a filed row and is refused.
-                        If DocumentStatus.IsTerminalStatus(currentCode) AndAlso currentCode <> actionCode Then
-                            Throw New InvalidOperationException("This document is already " & DocumentStatus.DisplayName(currentCode) & " and can no longer be routed.")
-                        End If
                         docRows(0)("CurrentStatus") = actionCode
                         If actionCode = "FOR_REVIEW" AndAlso Not String.IsNullOrWhiteSpace(toOffice) Then
                             docRows(0)("AssignedSection") = If(toOffice.IndexOf("Secretary-General", StringComparison.OrdinalIgnoreCase) >= 0, "Secretary-General", toOffice.Trim())
@@ -126,9 +125,6 @@ Namespace BTA_OSG
                 MarkDirty()
             End SyncLock
 
-            If pushedStatusCode.Length > 0 Then
-                PushPortalStatusFor(extCn, pushedStatusCode, releaseUrl)
-            End If
         End Sub
 
         Public Shared Sub AddMovementLog(docId As Integer, fromLoc As String, toLoc As String, movedBy As String, reason As String, Optional isOffline As Boolean = True, Optional movedByUserId As Integer = 1, Optional updateLastAction As Boolean = True)
@@ -181,11 +177,12 @@ Namespace BTA_OSG
         End Sub
 
         Public Shared Sub RequestRevision(docId As Integer, punchlistNotes As String, returnSection As String, staffName As String, Optional staffUserId As Integer = 1)
+            If String.IsNullOrWhiteSpace(punchlistNotes) Then Throw New ArgumentException("A revision reason is required.", NameOf(punchlistNotes))
             Dim extCn As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
-                RefuseTerminal(doc, "returned for revision")
+                RequireTransition(doc, "FOR_REVISION", "be returned for revision")
 
                 doc("CurrentStatus") = "FOR_REVISION"
                 Dim prevPunchlist As String = doc("RevisionPunchlist").ToString()
@@ -205,7 +202,6 @@ Namespace BTA_OSG
                 extCn = RowString(doc, "ExternalControlNumber")
             End SyncLock
 
-            PushPortalStatusFor(extCn, "FOR_REVISION")
         End Sub
 
         Public Shared Sub ResubmitDocument(docId As Integer, staffName As String, notes As String, Optional staffUserId As Integer = 1)
@@ -213,7 +209,7 @@ Namespace BTA_OSG
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
-                RefuseTerminal(doc, "resubmitted")
+                RequireTransition(doc, "FOR_REVIEW", "be resubmitted")
 
                 Dim originSec As String = doc("AssignedSection").ToString()
                 doc("CurrentStatus") = "FOR_REVIEW"
@@ -228,7 +224,6 @@ Namespace BTA_OSG
                 extCn = RowString(doc, "ExternalControlNumber")
             End SyncLock
 
-            PushPortalStatusFor(extCn, "FOR_REVIEW")
         End Sub
 
         Public Shared Sub ApproveDocument(docId As Integer, staffName As String, notes As String, Optional staffUserId As Integer = 1)
@@ -237,7 +232,7 @@ Namespace BTA_OSG
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
-                RefuseTerminal(doc, "approved")
+                RequireTransition(doc, "APPROVED", "be approved")
 
                 doc("CurrentStatus") = "APPROVED"
                 doc("AssignedSection") = SectionNames.Records
@@ -253,7 +248,24 @@ Namespace BTA_OSG
                 releaseUrl = RowString(doc, "GDriveURL")
             End SyncLock
 
-            PushPortalStatusFor(extCn, "APPROVED", releaseUrl)
+        End Sub
+
+        Public Shared Sub RejectDocument(docId As Integer, staffName As String, reason As String, Optional staffUserId As Integer = 1)
+            If String.IsNullOrWhiteSpace(reason) Then Throw New ArgumentException("A rejection reason is required.", NameOf(reason))
+            SyncLock _syncLock
+                Dim doc = FindDocumentRow(docId)
+                If doc Is Nothing Then Throw New InvalidOperationException("The document no longer exists.")
+                RequireTransition(doc, "REJECTED", "be rejected")
+
+                doc("CurrentStatus") = "REJECTED"
+                doc("LastActionTaken") = "Rejected by " & staffName & ": " & reason.Trim()
+                If doc.Table.Columns.Contains("ModifiedByUserID") Then doc("ModifiedByUserID") = staffUserId
+                If doc.Table.Columns.Contains("PendingSync") Then doc("PendingSync") = True
+                MarkDirty()
+
+                AddRoutingLog(docId, SectionNames.SGOffice, SectionNames.Records, staffName, "REJECTED", reason.Trim(), isOffline:=True, routedByUserId:=staffUserId)
+                LogAudit(staffName, "Document #" & docId & " rejected: " & reason.Trim(), isOffline:=True, userId:=staffUserId, actionType:="DOCUMENT_REJECTED")
+            End SyncLock
         End Sub
 
         Public Shared Sub ReleaseDocument(docId As Integer, staffName As String, notes As String, Optional staffUserId As Integer = 1)
@@ -262,7 +274,7 @@ Namespace BTA_OSG
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
-                RefuseTerminal(doc, "released")
+                RequireTransition(doc, "RELEASED", "be released")
 
                 Dim dest As String = doc("DestinationOffice").ToString()
                 doc("CurrentStatus") = "RELEASED"
@@ -278,7 +290,6 @@ Namespace BTA_OSG
                 releaseUrl = RowString(doc, "GDriveURL")
             End SyncLock
 
-            PushPortalStatusFor(extCn, "RELEASED", releaseUrl)
         End Sub
 
         Public Shared Sub ArchiveDocument(docId As Integer, staffName As String, notes As String, Optional staffUserId As Integer = 1)
@@ -288,9 +299,7 @@ Namespace BTA_OSG
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
                 Dim currentCode = doc("CurrentStatus").ToString().Trim().ToUpperInvariant()
-                If currentCode <> "RELEASED" AndAlso currentCode <> "APPROVED" Then
-                    Throw New InvalidOperationException("Only Approved or Released documents can be filed into Central Archival.")
-                End If
+                RequireTransition(doc, "FILED", "be filed into Central Archival")
 
                 doc("CurrentStatus") = "FILED"
                 doc("AssignedSection") = "Archived / Filed"
@@ -306,18 +315,16 @@ Namespace BTA_OSG
                 releaseUrl = RowString(doc, "GDriveURL")
             End SyncLock
 
-            PushPortalStatusFor(extCn, "FILED", releaseUrl)
         End Sub
 
         Public Shared Sub ReopenForReview(docId As Integer, notes As String, staffName As String, Optional staffUserId As Integer = 1)
+            If String.IsNullOrWhiteSpace(notes) Then Throw New ArgumentException("A reason is required to reopen the document.", NameOf(notes))
             Dim extCn As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
                 Dim currentCode = doc("CurrentStatus").ToString().Trim().ToUpperInvariant()
-                If currentCode = "CANCELLED" Then
-                    Throw New InvalidOperationException("Voided documents cannot be reopened for review.")
-                End If
+                RequireTransition(doc, "FOR_REVIEW", "be reopened for review")
 
                 Dim priorOffice = RowString(doc, "AssignedSection")
                 If String.IsNullOrWhiteSpace(priorOffice) Then priorOffice = SectionNames.Records
@@ -335,7 +342,6 @@ Namespace BTA_OSG
                 extCn = RowString(doc, "ExternalControlNumber")
             End SyncLock
 
-            PushPortalStatusFor(extCn, "FOR_REVIEW")
         End Sub
 
         Public Shared Sub UpdateSoftCopyLink(docId As Integer, newUrl As String, staffName As String, Optional staffUserId As Integer = 1)
@@ -358,10 +364,6 @@ Namespace BTA_OSG
                 LogAudit(staffName, desc, isOffline:=True, userId:=staffUserId, actionType:="SOFT_COPY_LINK_UPDATED")
             End SyncLock
 
-            Dim mappedStatus = DocumentService.MapToPublicStatus(statusCode)
-            If mappedStatus = "Approved" OrElse mappedStatus = "Ready for Release" Then
-                PushPortalStatusFor(extCn, statusCode, cleanUrl)
-            End If
         End Sub
 
         Private Shared Function FindDocumentRow(docId As Integer) As DataRow
@@ -373,27 +375,13 @@ Namespace BTA_OSG
             Return rows(0)
         End Function
 
-        ''' <summary>
-        ''' The offline half of the terminal-state rule (the connected path refuses in
-        ''' RoutingService/DirectiveService): a filed, released, archived, or completed
-        ''' document cannot re-enter the workflow through a revision, resubmit, approval,
-        ''' or release. Re-log of the same terminal status stays legal so the internal
-        ''' transitions that re-record their own target do not refuse themselves.
-        ''' </summary>
-        Private Shared Sub RefuseTerminal(doc As DataRow, verb As String)
+        Private Shared Sub RequireTransition(doc As DataRow, targetCode As String, verb As String)
             Dim currentCode = doc("CurrentStatus").ToString().Trim().ToUpperInvariant()
-            If DocumentStatus.IsTerminalStatus(currentCode) Then
-                Throw New InvalidOperationException("This document is already " & DocumentStatus.DisplayName(currentCode) & " and can no longer be " & verb & ".")
+            If Not DocumentStatus.CanTransition(currentCode, targetCode) Then
+                Throw New InvalidOperationException("A document in " & DocumentStatus.DisplayName(currentCode) & " cannot " & verb & ".")
             End If
         End Sub
 
-        ' The portal push runs after _syncLock releases: it performs network I/O and must not
-        ' hold the cache lock across it.
-        Private Shared Sub PushPortalStatusFor(externalControlNumber As String, statusCode As String, Optional releaseUrl As String = Nothing)
-            If Not String.IsNullOrWhiteSpace(externalControlNumber) Then
-                DocumentService.PushPortalStatusSafe(externalControlNumber, statusCode, releaseUrl:=releaseUrl)
-            End If
-        End Sub
 
     End Class
 End Namespace

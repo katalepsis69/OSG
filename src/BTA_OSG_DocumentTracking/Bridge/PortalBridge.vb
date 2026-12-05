@@ -107,6 +107,18 @@ Namespace BTA_OSG
                                         If item.TryGetProperty("requester_gender", Nothing) Then
                                             subItem.RequesterGender = item.GetProperty("requester_gender").GetString()
                                         End If
+                                        If item.TryGetProperty("submitter_type", Nothing) Then
+                                            subItem.SubmitterType = item.GetProperty("submitter_type").GetString()
+                                        End If
+                                        If item.TryGetProperty("organization_name", Nothing) Then
+                                            subItem.OrganizationName = item.GetProperty("organization_name").GetString()
+                                        End If
+                                        If item.TryGetProperty("subcategory", Nothing) Then
+                                            subItem.Subcategory = item.GetProperty("subcategory").GetString()
+                                        End If
+                                        If item.TryGetProperty("description", Nothing) Then
+                                            subItem.Description = item.GetProperty("description").GetString()
+                                        End If
                                         If item.TryGetProperty("created_at", Nothing) Then
                                             subItem.CreatedAt = ParsePortalTimestamp(item.GetProperty("created_at").GetString())
                                         End If
@@ -189,23 +201,24 @@ Namespace BTA_OSG
             End Try
         End Function
 
-        Public Async Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
+        Public Async Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing, Optional portalRevision As Long = 0, Optional previousPublicStatus As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
             If Not _settings.PortalEnabled OrElse String.IsNullOrWhiteSpace(_settings.BaseUrl) Then
                 Return True
             End If
 
-            If String.IsNullOrWhiteSpace(controlNumber) OrElse String.IsNullOrWhiteSpace(publicStatus) Then
+            If String.IsNullOrWhiteSpace(controlNumber) OrElse String.IsNullOrWhiteSpace(publicStatus) OrElse portalRevision <= 0 Then
                 Return False
             End If
 
             Try
                 Dim requestUrl = BuildEndpointUrl(_settings.BaseUrl, "/api/status.php")
-                Dim body As New Dictionary(Of String, String) From {
+                Dim body As New Dictionary(Of String, Object) From {
                     {"control_number", controlNumber},
-                    {"public_status", publicStatus}
+                    {"public_status", publicStatus},
+                    {"portal_revision", portalRevision}
                 }
-                If Not String.IsNullOrWhiteSpace(releaseUrl) Then
-                    body("release_url") = releaseUrl.Trim()
+                If Not String.IsNullOrWhiteSpace(previousPublicStatus) Then
+                    body("previous_status") = previousPublicStatus.Trim()
                 End If
                 Dim payload = JsonSerializer.Serialize(body)
                 Return Await PostJsonForSuccessAsync(requestUrl, payload, $"Status push failed for {controlNumber} ({publicStatus})").ConfigureAwait(False)
@@ -246,10 +259,7 @@ Namespace BTA_OSG
                             Using doc = JsonDocument.Parse(json)
                                 Dim root = doc.RootElement
                                 If root.TryGetProperty("success", Nothing) AndAlso root.GetProperty("success").GetBoolean() Then
-                                    Dim relProp As JsonElement = Nothing
-                                    If root.TryGetProperty("release_url", relProp) Then
-                                        Return If(relProp.GetString(), "")
-                                    End If
+                                    Return "queued"
                                 End If
                             End Using
                         End Using

@@ -314,11 +314,11 @@ Public Class SqlProductionRouteTests
         Assert.IsTrue(Convert.ToInt32(Scalar("SELECT COUNT(*) FROM tbl_AuditTrail WHERE EntityType = 'Document' AND EntityID = @i", "@i", docId.ToString())) >= 1, "registration writes its audit entry")
 
         ' The workflow, each through the coordinator's real SQL path.
-        coordinator.RouteDocument(docId, "Secretariat", "Finance Section", "ROUTED", "e2e route", "Probe Officer", _officerId)
-        Assert.AreEqual("ROUTED", StatusCodeOf(code))
-        coordinator.ApproveDocument(docId, "Probe Officer", "e2e approve", _officerId)
-        Assert.AreEqual("APPROVED", StatusCodeOf(code))
-        coordinator.ReleaseDocument(docId, "Probe Officer", "e2e release", _officerId)
+         coordinator.ApproveDocument(docId, "Probe Officer", "e2e approve", _officerId)
+         Assert.AreEqual("APPROVED", StatusCodeOf(code))
+         coordinator.RouteDocument(docId, "Secretary-General", "Finance Section", "IN_PROGRESS", "e2e route", "Probe Officer", _officerId)
+         Assert.AreEqual("IN_PROGRESS", StatusCodeOf(code))
+         coordinator.ReleaseDocument(docId, "Probe Officer", "e2e release", _officerId)
         Assert.AreEqual("RELEASED", StatusCodeOf(code))
         Assert.IsTrue(Convert.ToInt32(Scalar("SELECT COUNT(*) FROM tbl_RoutingLogs WHERE DocumentID = @i", "@i", docId)) >= 4, "every transition left a custody log row")
     End Sub
@@ -603,6 +603,37 @@ Public Class SqlProductionRouteTests
         Assert.AreEqual(0, EmbeddedDB.DataSet.Tables("AuditTrail").Select(
                             "ActionType = 'SYNC_CONFLICT' AND ActionDescription LIKE '%" & code & "%'").Length,
                         "no conflict recorded on the clean path")
+    End Sub
+
+    <TestMethod>
+    Public Sub Replay_ReceivedToApproved_IsRefused()
+        Dim coordinator As New DesktopDataCoordinator(True)
+        Dim stamp = DateTime.UtcNow.Ticks.ToString()
+        stamp = stamp.Substring(stamp.Length - 12)
+        Dim code = coordinator.RegisterDocument(
+            "COMM-2099-" & stamp.Substring(stamp.Length - 6),
+            "Regular Communication", "Illegal replay probe " & stamp, "Ministry of Interior", "Office of the Secretary-General",
+            "CAB-A", "S-1", "BOX-01", "", "RECEIVED", "Probe Officer", "INCOMING", "Secretariat",
+            "", "", "Registered by integration test", "Probe Officer", _officerId)
+        Dim docId = Convert.ToInt32(Scalar("SELECT DocumentID FROM tbl_Documents WHERE DocCode = @c", "@c", code))
+        Dim version = CType(Scalar("SELECT RowVersion FROM tbl_Documents WHERE DocumentID = @i", "@i", docId), Byte())
+        Dim offlineRow As DataRow
+        SyncLock EmbeddedDB.SyncRoot
+            offlineRow = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId)(0)
+            offlineRow("CurrentStatus") = "APPROVED"
+            offlineRow("ModifiedByUserID") = _officerId
+            offlineRow("RowVersion") = version
+            offlineRow("PendingSync") = True
+        End SyncLock
+
+        coordinator.SyncOfflineOutbox()
+
+        Assert.AreEqual("RECEIVED", Convert.ToString(Scalar(
+            "SELECT s.StatusCode FROM tbl_Documents d JOIN tbl_DocumentStatuses s ON s.StatusID = d.StatusID WHERE d.DocumentID = @i", "@i", docId)),
+            "replay must not skip review and approve a received request")
+        SyncLock EmbeddedDB.SyncRoot
+            Assert.IsFalse(CBool(offlineRow("PendingSync")), "the refused replay must not retry as an approval")
+        End SyncLock
     End Sub
 
     ' ---------- connect-first setup gates ----------

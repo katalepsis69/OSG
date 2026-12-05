@@ -105,7 +105,7 @@ Public Class OfflineCacheRoundTripTests
 
     <TestMethod>
     Public Sub OfflineArchiveDirective_MapsToArchivedStatus()
-        Dim docId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Finance"), "Finance", "Archive directive probe", "O", "Finance Section", "CAB-A", "S-1", "BOX-01", "", "FOR_REVIEW", "H", isOffline:=False)
+        Dim docId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Finance"), "Finance", "Archive directive probe", "O", "Finance Section", "CAB-A", "S-1", "BOX-01", "", "RELEASED", "H", isOffline:=False)
 
         EmbeddedDB.AddDirective(docId, "Approved & Archived", "Records Section", "approved by SG", "Prof. Ali B. Pangalian", directiveCode:=DesktopDataCoordinator.DirectiveCodeFor("Approved & Archived"))
 
@@ -128,7 +128,7 @@ Public Class OfflineCacheRoundTripTests
     <TestMethod>
     Public Sub DocumentMirror_RecordsModifiedBy()
         Dim docId = EmbeddedDB.AddDocument(EmbeddedDB.GenerateDocCode("Finance"), "Finance", "modified-by probe", "O", "Finance Section", "CAB-A", "S-1", "BOX-01", "", "RECEIVED", "H", isOffline:=True, createdByUserId:=9)
-        EmbeddedDB.AddRoutingLog(docId, "O", "Finance Section", "H", "ROUTED", "probe", isOffline:=True, routedByUserId:=12)
+        EmbeddedDB.AddRoutingLog(docId, "O", "Secretary-General", "H", "FOR_REVIEW", "probe", isOffline:=True, routedByUserId:=12)
 
         Dim rows = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId.ToString())
         Assert.AreEqual(12, CInt(rows(0)("ModifiedByUserID")), "state replay must attribute the last modifier, not the creator")

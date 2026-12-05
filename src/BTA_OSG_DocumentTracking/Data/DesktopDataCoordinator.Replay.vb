@@ -150,6 +150,13 @@ Namespace BTA_OSG
                             .LastAction = row("LastActionTaken").ToString(),
                             .ExternalControlNumber = If(row.Table.Columns.Contains("ExternalControlNumber"), row("ExternalControlNumber").ToString(), ""),
                             .RequesterGender = If(row.Table.Columns.Contains("RequesterGender"), row("RequesterGender").ToString(), ""),
+                            .RequesterName = If(row.Table.Columns.Contains("RequesterName"), row("RequesterName").ToString(), ""),
+                            .RequesterEmail = If(row.Table.Columns.Contains("RequesterEmail"), row("RequesterEmail").ToString(), ""),
+                            .RequesterPhone = If(row.Table.Columns.Contains("RequesterPhone"), row("RequesterPhone").ToString(), ""),
+                            .SubmitterType = If(row.Table.Columns.Contains("SubmitterType"), row("SubmitterType").ToString(), ""),
+                            .OrganizationName = If(row.Table.Columns.Contains("OrganizationName"), row("OrganizationName").ToString(), ""),
+                            .Subcategory = If(row.Table.Columns.Contains("Subcategory"), row("Subcategory").ToString(), ""),
+                            .Description = If(row.Table.Columns.Contains("Description"), row("Description").ToString(), ""),
                             .PreferredDocCode = row("DocCode").ToString()
                         }
                     End SyncLock
@@ -233,6 +240,13 @@ Namespace BTA_OSG
                         docId = CInt(row("DocumentID"))
                         statusStr = row("CurrentStatus").ToString()
                     End SyncLock
+                    Dim currentDoc = AppStartup.DocumentRepo.GetById(docId)
+                    If currentDoc Is Nothing Then
+                        SyncLock EmbeddedDB.SyncRoot
+                            row("PendingSync") = False
+                        End SyncLock
+                        Continue For
+                    End If
                     Dim st = AppStartup.ReferenceDataRepo.GetStatusByCode(statusStr)
                     Dim statusId As Integer
                     If st IsNot Nothing Then
@@ -242,13 +256,6 @@ Namespace BTA_OSG
                         ' "SG Directive: ..."): keep the SQL status and replay only the
                         ' section, punchlist, and last-action fields instead of resetting
                         ' the document to RECEIVED.
-                        Dim currentDoc = AppStartup.DocumentRepo.GetById(docId)
-                        If currentDoc Is Nothing Then
-                            SyncLock EmbeddedDB.SyncRoot
-                                row("PendingSync") = False
-                            End SyncLock
-                            Continue For
-                        End If
                         statusId = currentDoc.StatusID
                     End If
                     Dim assignedSec As String
@@ -275,16 +282,49 @@ Namespace BTA_OSG
                         End If
                     End SyncLock
 
-                    Dim applied As Integer
-                    If rowVersion IsNot Nothing Then
-                        ' Optimistic guard: the update lands only if the server row is still
-                        ' the version this seat mirrored before it went offline.
-                        applied = AppStartup.DocumentRepo.UpdateWorkflowStateChecked(docId, rowVersion, statusId, assignedSec, punchlist, lastAction, If(modifiedBy.HasValue, modifiedBy.Value, 0), destinationOffice:=destOffice, originOffice:=originOffice)
-                    Else
-                        ' Cache predates the RowVersion mirror: replay without the guard, as before.
-                        AppStartup.DocumentRepo.UpdateWorkflowState(docId, statusId, assignedSec, punchlist, lastAction, If(modifiedBy.HasValue, modifiedBy.Value, 0), destinationOffice:=destOffice, originOffice:=originOffice)
-                        applied = 1
+                    Dim currentStatus = AppStartup.ReferenceDataRepo.GetStatusById(currentDoc.StatusID)
+                    If currentStatus Is Nothing Then
+                        WarnReplayOnce("documents", "an offline update could not resolve the server status")
+                        Continue For
                     End If
+                    If st IsNot Nothing AndAlso Not String.Equals(currentStatus.StatusCode, st.StatusCode, StringComparison.OrdinalIgnoreCase) Then
+                        Dim failure As String = Nothing
+                        If Not ValidatePendingWorkflowTransitions(docId, currentStatus.StatusCode, st.StatusCode, modifiedBy, failure) Then
+                            DiscardPendingWorkflowChildren(docId)
+                            Dim refusedCode As String
+                            SyncLock EmbeddedDB.SyncRoot
+                                row("PendingSync") = False
+                                refusedCode = row("DocCode").ToString()
+                            End SyncLock
+                            EmbeddedDB.LogAudit("SYSTEM", "Replay conflict on " & refusedCode & ": invalid or unauthorized offline workflow change was discarded (" & Environment.MachineName & ")", actionType:="SYNC_CONFLICT")
+                            Program.ReportOperatorWarning("Sync conflict on " & refusedCode & ": the offline workflow change was refused. The server status was not changed.")
+                            Continue For
+                        End If
+                    ElseIf st Is Nothing AndAlso DocumentStatus.CanTransition(currentStatus.StatusCode, statusStr) Then
+                        WarnReplayOnce("documents", "required status " & statusStr & " is not configured; the offline update remains queued")
+                        Continue For
+                    End If
+
+                    Dim applied As Integer
+                    Using conn = AppStartup.ConnectionFactory.CreateConnection()
+                        Using tx = conn.BeginTransaction()
+                            Try
+                                If rowVersion IsNot Nothing Then
+                                    applied = AppStartup.DocumentRepo.UpdateWorkflowStateChecked(docId, rowVersion, statusId, assignedSec, punchlist, lastAction, If(modifiedBy.HasValue, modifiedBy.Value, 0), destinationOffice:=destOffice, originOffice:=originOffice, transaction:=tx)
+                                Else
+                                    applied = AppStartup.DocumentRepo.UpdateWorkflowStateFromStatus(docId, currentDoc.StatusID, statusId, assignedSec, punchlist, lastAction, If(modifiedBy.HasValue, modifiedBy.Value, 0), transaction:=tx, destinationOffice:=destOffice, originOffice:=originOffice)
+                                End If
+                                If applied = 1 Then
+                                    tx.Commit()
+                                Else
+                                    tx.Rollback()
+                                End If
+                            Catch
+                                tx.Rollback()
+                                Throw
+                            End Try
+                        End Using
+                    End Using
 
                     SyncLock EmbeddedDB.SyncRoot
                         row("PendingSync") = False
@@ -297,6 +337,7 @@ Namespace BTA_OSG
                         SyncLock EmbeddedDB.SyncRoot
                             conflictCode = row("DocCode").ToString()
                         End SyncLock
+                        DiscardPendingWorkflowChildren(docId)
                         EmbeddedDB.LogAudit("SYSTEM", "Replay conflict on " & conflictCode & ": server kept the newer copy, offline edit discarded (" & Environment.MachineName & ")", actionType:="SYNC_CONFLICT")
                         Program.ReportOperatorWarning("Sync conflict on " & conflictCode & ": the server had a newer update, so this seat's offline edit was discarded.")
                     Else
@@ -331,6 +372,90 @@ Namespace BTA_OSG
             Next
             Return uploadedCount
         End Function
+
+        Private Function ValidatePendingWorkflowTransitions(docId As Integer, fromCode As String, targetCode As String, fallbackActor As Integer?, ByRef failure As String) As Boolean
+            Dim events As New List(Of Tuple(Of String, Integer?))()
+            Dim dtRouting = EmbeddedDB.DataSet.Tables("RoutingLogs")
+            If dtRouting IsNot Nothing AndAlso dtRouting.Columns.Contains("PendingSync") Then
+                SyncLock EmbeddedDB.SyncRoot
+                    For Each eventRow In dtRouting.Select("DocumentID = " & docId.ToString() & " AND PendingSync = True", "Timestamp ASC")
+                        Dim nextCode = ReplayStatusCode(eventRow("ActionTaken").ToString())
+                        If nextCode.Length > 0 Then events.Add(Tuple.Create(nextCode, ReplayUserId(eventRow, "RoutedByUserID")))
+                    Next
+                End SyncLock
+            End If
+            If events.Count = 0 Then events.Add(Tuple.Create(targetCode, fallbackActor))
+
+            Dim currentCode = fromCode
+            For Each workflowEvent In events
+                Dim nextCode = workflowEvent.Item1
+                Dim actorId = If(workflowEvent.Item2.HasValue, workflowEvent.Item2, fallbackActor)
+                If Not DocumentStatus.CanTransition(currentCode, nextCode) Then
+                    failure = "transition refused"
+                    Return False
+                End If
+                If String.Equals(currentCode, nextCode, StringComparison.OrdinalIgnoreCase) Then Continue For
+                Dim permission = ReplayPermissionFor(currentCode, nextCode)
+                If Not actorId.HasValue OrElse permission.Length = 0 OrElse Not SessionManager.StoredActorHasPermission(actorId.Value, permission) Then
+                    failure = "actor permission refused"
+                    Return False
+                End If
+                If (nextCode = "APPROVED" OrElse nextCode = "REJECTED" OrElse
+                    (nextCode = "FOR_REVIEW" AndAlso currentCode <> "RECEIVED" AndAlso currentCode <> "FOR_REVISION")) AndAlso
+                   Not SessionManager.StoredActorHasManagerRole(actorId.Value) Then
+                    failure = "manager authorization refused"
+                    Return False
+                End If
+                currentCode = nextCode
+            Next
+            If Not String.Equals(currentCode, targetCode, StringComparison.OrdinalIgnoreCase) Then
+                failure = "offline history does not reach the cached status"
+                Return False
+            End If
+            Return True
+        End Function
+
+        Private Shared Function ReplayStatusCode(action As String) As String
+            Select Case If(action, "").Trim().ToUpperInvariant()
+                Case "RECEIVED", "LOGGED" : Return "RECEIVED"
+                Case "FOR_REVIEW", "PENDING_REVIEW", "PENDING_SG", "RESUBMITTED" : Return "FOR_REVIEW"
+                Case "FOR_REVISION", "REVISION_REQUESTED" : Return "FOR_REVISION"
+                Case "APPROVED", "REJECTED", "ROUTED", "IN_PROGRESS", "RELEASED", "FILED", "COMPLETED", "ARCHIVED", "CANCELLED"
+                    Return action.Trim().ToUpperInvariant()
+                Case Else
+                    Return ""
+            End Select
+        End Function
+
+        Private Shared Function ReplayPermissionFor(fromCode As String, toCode As String) As String
+            Select Case toCode
+                Case "FOR_REVIEW"
+                    Return If(String.Equals(fromCode, "RECEIVED", StringComparison.OrdinalIgnoreCase), RbacPolicy.ROUTING_CREATE, RbacPolicy.DIRECTIVE_ISSUE)
+                Case "FOR_REVISION", "APPROVED", "REJECTED"
+                    Return RbacPolicy.DIRECTIVE_ISSUE
+                Case "RELEASED"
+                    Return RbacPolicy.DOC_EDIT
+                Case "FILED", "COMPLETED", "ARCHIVED", "CANCELLED"
+                    Return RbacPolicy.DOC_ARCHIVE
+                Case "ROUTED", "IN_PROGRESS"
+                    Return RbacPolicy.ROUTING_CREATE
+                Case Else
+                    Return ""
+            End Select
+        End Function
+
+        Private Shared Sub DiscardPendingWorkflowChildren(docId As Integer)
+            SyncLock EmbeddedDB.SyncRoot
+                For Each tableName In {"RoutingLogs", "Directives"}
+                    Dim table = EmbeddedDB.DataSet.Tables(tableName)
+                    If table Is Nothing OrElse Not table.Columns.Contains("PendingSync") Then Continue For
+                    For Each eventRow In table.Select("DocumentID = " & docId.ToString() & " AND PendingSync = True")
+                        Dim action = If(tableName = "RoutingLogs", eventRow("ActionTaken").ToString(), eventRow("SGDirective").ToString())
+                        If ReplayStatusCode(action).Length > 0 Then eventRow("PendingSync") = False
+                    Next
+                Next
+            End SyncLock
+        End Sub
 
         ' Offline user enrolment and edits replay here: without this the badge worked only
         ' on the enrolling workstation and the row was wiped by the next Users pull.

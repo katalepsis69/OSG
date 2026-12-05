@@ -37,15 +37,16 @@ Namespace BTA_OSG
         End Sub
 
         Public Function ResubmitDocument(docId As Integer, resubmittedByUserId As Integer, notes As String, Optional expectedFromStatusId As Integer = 0) As Boolean
-            Dim forReviewStatus = _refRepo.GetStatusByCode("FOR_REVIEW")
-            Dim statusId As Integer = If(forReviewStatus IsNot Nothing, forReviewStatus.StatusID, 2)
+            RequirePermission(resubmittedByUserId, RbacPolicy.ROUTING_CREATE)
             Dim doc = _docRepo.GetById(docId)
+            RequireTransition(doc, "FOR_REVIEW", expectedFromStatusId, "resubmit")
+            Dim statusId = RequiredStatusId("FOR_REVIEW")
             Dim fromSec As String = If(doc IsNot Nothing AndAlso Not String.IsNullOrEmpty(doc.AssignedSection), doc.AssignedSection, "Section")
 
             Using conn = _docRepo.ConnectionFactory.CreateConnection()
                 Using trans = conn.BeginTransaction()
                     Try
-                        ApplyGuardedState(trans, docId, expectedFromStatusId, statusId, "Secretary-General", Nothing, "Resubmitted by " & fromSec & ": " & notes, resubmittedByUserId)
+                        ApplyGuardedState(trans, docId, doc.StatusID, statusId, "Secretary-General", Nothing, "Resubmitted by " & fromSec & ": " & notes, resubmittedByUserId)
                         Dim routingLog As New RoutingLog With {
                             .DocumentID = docId,
                             .FromStatusID = If(doc IsNot Nothing, doc.StatusID, statusId),
@@ -73,19 +74,19 @@ Namespace BTA_OSG
                 End Using
             End Using
 
-            NotifyPortalStatus(docId, "FOR_REVIEW")
             Return True
         End Function
 
         Public Function ApproveDocument(docId As Integer, approvedByUserId As Integer, notes As String, Optional expectedFromStatusId As Integer = 0) As Boolean
-            Dim approvedStatus = _refRepo.GetStatusByCode("APPROVED")
-            Dim statusId As Integer = If(approvedStatus IsNot Nothing, approvedStatus.StatusID, 6)
+            RequirePermission(approvedByUserId, RbacPolicy.DIRECTIVE_ISSUE)
             Dim doc = _docRepo.GetById(docId)
+            RequireTransition(doc, "APPROVED", expectedFromStatusId, "approve")
+            Dim statusId = RequiredStatusId("APPROVED")
 
             Using conn = _docRepo.ConnectionFactory.CreateConnection()
                 Using trans = conn.BeginTransaction()
                     Try
-                        ApplyGuardedState(trans, docId, expectedFromStatusId, statusId, SectionNames.Records, Nothing, "Approved by Secretary-General: " & notes, approvedByUserId)
+                        ApplyGuardedState(trans, docId, doc.StatusID, statusId, SectionNames.Records, Nothing, "Approved by Secretary-General: " & notes, approvedByUserId)
                         Dim routingLog As New RoutingLog With {
                             .DocumentID = docId,
                             .FromStatusID = If(doc IsNot Nothing, doc.StatusID, statusId),
@@ -110,19 +111,56 @@ Namespace BTA_OSG
                 End Using
             End Using
 
-            NotifyPortalStatus(docId, "APPROVED")
             Return True
         End Function
 
-        Public Function ReleaseDocument(docId As Integer, releasedByUserId As Integer, notes As String, Optional expectedFromStatusId As Integer = 0) As Boolean
-            Dim releasedStatus = _refRepo.GetStatusByCode("RELEASED")
-            Dim statusId As Integer = If(releasedStatus IsNot Nothing, releasedStatus.StatusID, 7)
+        Public Function RejectDocument(docId As Integer, rejectedByUserId As Integer, reason As String, Optional expectedFromStatusId As Integer = 0) As Boolean
+            If String.IsNullOrWhiteSpace(reason) Then Throw New ArgumentException("A rejection reason is required.", NameOf(reason))
+            RequirePermission(rejectedByUserId, RbacPolicy.DIRECTIVE_ISSUE)
             Dim doc = _docRepo.GetById(docId)
+            RequireTransition(doc, "REJECTED", expectedFromStatusId, "reject")
+            Dim statusId = RequiredStatusId("REJECTED")
 
             Using conn = _docRepo.ConnectionFactory.CreateConnection()
                 Using trans = conn.BeginTransaction()
                     Try
-                        ApplyGuardedState(trans, docId, expectedFromStatusId, statusId, "Archived / Released", Nothing, "Released to destination office: " & notes, releasedByUserId)
+                        ApplyGuardedState(trans, docId, doc.StatusID, statusId, Nothing, Nothing, "Rejected: " & reason.Trim(), rejectedByUserId)
+                        _routingRepo.Insert(New RoutingLog With {
+                            .DocumentID = docId,
+                            .FromStatusID = doc.StatusID,
+                            .ToStatusID = statusId,
+                            .FromOffice = If(String.IsNullOrWhiteSpace(doc.AssignedSection), SectionNames.SGOffice, doc.AssignedSection),
+                            .ToOffice = SectionNames.Records,
+                            .RoutingRemarks = reason.Trim(),
+                            .RoutedByUserID = rejectedByUserId,
+                            .RoutedAtUTC = DateTime.UtcNow
+                        }, trans)
+                        If _auditService IsNot Nothing Then
+                            _auditService.LogEvent("DOCUMENT_REJECTED", "Document", docId.ToString(), doc.DocCode,
+                                                   StatusJson(doc), "{""Status"":""REJECTED"",""Reason"":""" & AuditService.JsonText(reason.Trim()) & """}",
+                                                   True, Nothing, trans)
+                        End If
+                        trans.Commit()
+                    Catch
+                        trans.Rollback()
+                        Throw
+                    End Try
+                End Using
+            End Using
+
+            Return True
+        End Function
+
+        Public Function ReleaseDocument(docId As Integer, releasedByUserId As Integer, notes As String, Optional expectedFromStatusId As Integer = 0) As Boolean
+            RequirePermission(releasedByUserId, RbacPolicy.DOC_EDIT)
+            Dim doc = _docRepo.GetById(docId)
+            RequireTransition(doc, "RELEASED", expectedFromStatusId, "release")
+            Dim statusId = RequiredStatusId("RELEASED")
+
+            Using conn = _docRepo.ConnectionFactory.CreateConnection()
+                Using trans = conn.BeginTransaction()
+                    Try
+                        ApplyGuardedState(trans, docId, doc.StatusID, statusId, "Archived / Released", Nothing, "Released to destination office: " & notes, releasedByUserId)
                         Dim routingLog As New RoutingLog With {
                             .DocumentID = docId,
                             .FromStatusID = If(doc IsNot Nothing, doc.StatusID, statusId),
@@ -147,7 +185,6 @@ Namespace BTA_OSG
                 End Using
             End Using
 
-            NotifyPortalStatus(docId, "RELEASED")
             Return True
         End Function
 
@@ -169,24 +206,38 @@ Namespace BTA_OSG
         ''' or resubmitted a second time. Zero means no guard (callers that have no snapshot).
         ''' </summary>
         Private Sub ApplyGuardedState(trans As Microsoft.Data.SqlClient.SqlTransaction, docId As Integer, expectedFromStatusId As Integer, statusId As Integer, assignedSection As String, punchlist As String, lastAction As String, modifiedBy As Integer)
-            If expectedFromStatusId > 0 Then
-                Dim applied = _docRepo.UpdateWorkflowStateFromStatus(docId, expectedFromStatusId, statusId, assignedSection, punchlist, lastAction, modifiedBy, transaction:=trans)
-                If applied = 0 Then Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
-            Else
-                _docRepo.UpdateWorkflowState(docId, statusId, assignedSection, punchlist, lastAction, modifiedBy, transaction:=trans)
+            Dim applied = _docRepo.UpdateWorkflowStateFromStatus(docId, expectedFromStatusId, statusId, assignedSection, punchlist, lastAction, modifiedBy, transaction:=trans)
+            If applied = 0 Then Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
+        End Sub
+
+        Private Function RequiredStatusId(statusCode As String) As Integer
+            Dim status = _refRepo.GetStatusByCode(statusCode)
+            If status Is Nothing Then Throw New GuardRefusedException("Required status " & statusCode & " is not configured.")
+            Return status.StatusID
+        End Function
+
+        Private Sub RequireTransition(doc As Document, targetCode As String, expectedFromStatusId As Integer, action As String)
+            If doc Is Nothing Then Throw New GuardRefusedException("The document no longer exists.")
+            If expectedFromStatusId > 0 AndAlso expectedFromStatusId <> doc.StatusID Then
+                Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
+            End If
+            Dim currentCode = ""
+            For Each status In _refRepo.GetDocumentStatuses()
+                If status.StatusID = doc.StatusID Then
+                    currentCode = status.StatusCode
+                    Exit For
+                End If
+            Next
+            If Not DocumentStatus.CanTransition(currentCode, targetCode) Then
+                Throw New GuardRefusedException("A document in " & DocumentStatus.DisplayName(currentCode) & " cannot " & action & ".")
             End If
         End Sub
 
-        Private Sub NotifyPortalStatus(docId As Integer, statusCode As String)
-            If _portalBridge Is Nothing Then Return
-            Try
-                Dim target = DocumentService.ResolvePortalNotificationTarget(_docRepo, docId)
-                If Not String.IsNullOrWhiteSpace(target.ExternalControlNumber) Then
-                    DocumentService.PushPortalStatusSafe(target.ExternalControlNumber, statusCode, _portalBridge, target.ReleaseUrl)
-                End If
-            Catch ex As Exception
-                ' Resilient isolation
-            End Try
+        Private Shared Sub RequirePermission(userId As Integer, permissionCode As String)
+            If Not SessionManager.ActorHasPermission(userId, permissionCode) Then
+                Throw New GuardRefusedException("Your signed-in account does not have permission to perform this action.")
+            End If
         End Sub
+
     End Class
 End Namespace

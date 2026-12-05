@@ -122,7 +122,7 @@ Namespace BTA_OSG
         Private Function WriteRegistrationWorkflow(fields As RegistrationInput, targetDt As DateTime?, receivedDt As DateTime?, conn As Microsoft.Data.SqlClient.SqlConnection) As Document
             Using tx = conn.BeginTransaction()
                 Try
-                    Dim doc = AppStartup.DocService.RegisterDocumentWithWorkflow(fields.Title, TypeCodeFor(fields.DocType), fields.FlowDirection, fields.Origin, fields.Destination, targetDt, fields.GDriveUrl, fields.LastAction, fields.RegisteredByUserId, transaction:=tx, receivedDate:=receivedDt, externalControlNumber:=fields.ExternalControlNumber, preferredDocCode:=fields.PreferredDocCode, requesterGender:=fields.RequesterGender)
+                    Dim doc = AppStartup.DocService.RegisterDocumentWithWorkflow(fields.Title, TypeCodeFor(fields.DocType), fields.FlowDirection, fields.Origin, fields.Destination, targetDt, fields.GDriveUrl, fields.LastAction, fields.RegisteredByUserId, transaction:=tx, receivedDate:=receivedDt, externalControlNumber:=fields.ExternalControlNumber, preferredDocCode:=fields.PreferredDocCode, requesterGender:=fields.RequesterGender, requesterName:=fields.RequesterName, requesterEmail:=fields.RequesterEmail, requesterPhone:=fields.RequesterPhone, submitterType:=fields.SubmitterType, organizationName:=fields.OrganizationName, subcategory:=fields.Subcategory, description:=fields.Description)
                     If doc Is Nothing Then Return Nothing
 
                     ' The desktop registers INTO a workflow: status, desk, and owner are part of the
@@ -282,6 +282,13 @@ Namespace BTA_OSG
             ' replayed offline import silently drops the column and gender analytics
             ' undercount on seats that imported while SQL was down.
             Public Property RequesterGender As String
+            Public Property RequesterName As String
+            Public Property RequesterEmail As String
+            Public Property RequesterPhone As String
+            Public Property SubmitterType As String
+            Public Property OrganizationName As String
+            Public Property Subcategory As String
+            Public Property Description As String
             ' The code minted offline. SQL reuses it when free, falls back to the shared
             ' sequence on a collision, so the operator's offline paperwork stays valid.
             Public Property PreferredDocCode As String
@@ -326,6 +333,7 @@ Namespace BTA_OSG
         End Function
 
         Public Sub RouteDocument(docId As Integer, fromOffice As String, toOffice As String, action As String, remarks As String, routedByName As String, routedByUserId As Integer)
+            RequireActorPermission(routedByUserId, RbacPolicy.ROUTING_CREATE)
             If IsDatabaseConnected AndAlso AppStartup.RoutingService IsNot Nothing Then
                 ' Status update and custody log are one fact: a crash between them must
                 ' leave a moved document with no routing entry, so both join one transaction.
@@ -339,6 +347,7 @@ Namespace BTA_OSG
         End Sub
 
         Public Sub ApplyDirective(docId As Integer, directiveText As String, assignedTo As String, notes As String, staffName As String, staffUserId As Integer)
+            RequireActorPermission(staffUserId, RbacPolicy.DIRECTIVE_ISSUE)
             If IsDatabaseConnected AndAlso AppStartup.DirectiveService IsNot Nothing Then
                 ' The UI combo carries the seeded directive names; resolve the type from the
                 ' matching DirectiveCode so the status side effect (Approved & Archived) and
@@ -410,8 +419,7 @@ Namespace BTA_OSG
 
         ''' <summary>The connected routing transaction body: status update, custody log,
         ''' and audit row are one fact (a crash between them must not leave a moved
-        ''' document with no routing entry). The terminal-state guard and the
-        ''' non-regression rule throw here so TryRunSql sees the refusal exactly as
+        ''' document with no routing entry). The transition guard throws here so TryRunSql sees the refusal exactly as
         ''' before the body was named.</summary>
         Private Sub WriteRouteTransaction(docId As Integer, fromOffice As String, toOffice As String, action As String, remarks As String, routedByUserId As Integer)
             Dim portalExtCn As String = ""
@@ -428,9 +436,11 @@ Namespace BTA_OSG
                         ' active workflow: refuse the re-route instead of silently
                         ' reopening it with nothing but a routine custody log.
                         Dim currentCode = StatusCodeFor(currentDoc.StatusID)
-                        If DocumentStatus.IsTerminalStatus(currentCode) AndAlso
-                           (status Is Nothing OrElse Not String.Equals(status.StatusCode, currentCode, StringComparison.OrdinalIgnoreCase)) Then
-                            Throw New GuardRefusedException("This document is already " & DocumentStatus.DisplayName(currentCode) & " and can no longer be routed.")
+                        If status IsNot Nothing Then
+                            If Array.IndexOf(DocumentStatus.RouteTargetStatusCodes, status.StatusCode) < 0 OrElse
+                               Not DocumentStatus.CanRouteTransition(currentCode, status.StatusCode) Then
+                                Throw New GuardRefusedException("A document in " & DocumentStatus.DisplayName(currentCode) & " cannot be routed to " & DocumentStatus.DisplayName(status.StatusCode) & ".")
+                            End If
                         End If
 
                         ' An action that is not a status code must not regress the
@@ -450,7 +460,8 @@ Namespace BTA_OSG
                         If String.Equals(nextStatusCode, "FOR_REVIEW", StringComparison.OrdinalIgnoreCase) AndAlso Not String.IsNullOrWhiteSpace(toOffice) Then
                             nextAssignedSec = If(toOffice.IndexOf("Secretary-General", StringComparison.OrdinalIgnoreCase) >= 0, "Secretary-General", toOffice.Trim())
                         End If
-                        AppStartup.DocumentRepo.UpdateWorkflowState(docId, statusId, nextAssignedSec, Nothing, "Routed to " & toOffice & ": " & action, routedByUserId, destinationOffice:=toOffice, originOffice:=fromOffice, transaction:=tx)
+                        Dim updated = AppStartup.DocumentRepo.UpdateWorkflowStateFromStatus(docId, currentDoc.StatusID, statusId, nextAssignedSec, Nothing, "Routed to " & toOffice & ": " & action, routedByUserId, transaction:=tx, destinationOffice:=toOffice, originOffice:=fromOffice)
+                        If updated = 0 Then Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
 
                         Dim log As New RoutingLog With {
                             .DocumentID = docId,
@@ -481,9 +492,6 @@ Namespace BTA_OSG
                 End Using
             End Using
 
-            If Not String.IsNullOrWhiteSpace(portalExtCn) AndAlso Not String.IsNullOrWhiteSpace(nextStatusCode) Then
-                DocumentService.PushPortalStatusSafe(portalExtCn, nextStatusCode, releaseUrl:=releaseUrl)
-            End If
         End Sub
 
         ''' <summary>The connected move transaction body: landmark creation and the
@@ -505,6 +513,7 @@ Namespace BTA_OSG
         End Sub
 
         Public Sub RequestRevision(docId As Integer, punchlistNotes As String, returnSection As String, staffName As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
+            RequireActorPermission(staffUserId, RbacPolicy.DIRECTIVE_ISSUE)
             If IsDatabaseConnected AndAlso AppStartup.DirectiveService IsNot Nothing Then
                 If TryRunSql("RequestRevision", Sub() AppStartup.DirectiveService.RequestRevision(docId, punchlistNotes, staffUserId, returnSection, expectedFromStatusId)) Then
                     PullAfterWrite("Documents", "Directives", "RoutingLogs", "AuditTrail")
@@ -525,6 +534,7 @@ Namespace BTA_OSG
         End Sub
 
         Public Sub ResubmitDocument(docId As Integer, staffName As String, notes As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
+            RequireActorPermission(staffUserId, RbacPolicy.ROUTING_CREATE)
             If IsDatabaseConnected AndAlso AppStartup.RoutingService IsNot Nothing Then
                 If TryRunSql("ResubmitDocument", Sub() AppStartup.RoutingService.ResubmitDocument(docId, staffUserId, notes, expectedFromStatusId)) Then
                     PullAfterWrite("Documents", "RoutingLogs", "Movements", "AuditTrail")
@@ -535,6 +545,7 @@ Namespace BTA_OSG
         End Sub
 
         Public Sub ApproveDocument(docId As Integer, staffName As String, notes As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
+            RequireActorPermission(staffUserId, RbacPolicy.DIRECTIVE_ISSUE)
             If IsDatabaseConnected AndAlso AppStartup.RoutingService IsNot Nothing Then
                 If TryRunSql("ApproveDocument", Sub() AppStartup.RoutingService.ApproveDocument(docId, staffUserId, notes, expectedFromStatusId)) Then
                     PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
@@ -544,7 +555,19 @@ Namespace BTA_OSG
             EmbeddedDB.ApproveDocument(docId, staffName, notes, staffUserId)
         End Sub
 
+        Public Sub RejectDocument(docId As Integer, staffName As String, reason As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
+            RequireActorPermission(staffUserId, RbacPolicy.DIRECTIVE_ISSUE)
+            If IsDatabaseConnected AndAlso AppStartup.RoutingService IsNot Nothing Then
+                If TryRunSql("RejectDocument", Sub() AppStartup.RoutingService.RejectDocument(docId, staffUserId, reason, expectedFromStatusId)) Then
+                    PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
+                    Return
+                End If
+            End If
+            EmbeddedDB.RejectDocument(docId, staffName, reason, staffUserId)
+        End Sub
+
         Public Sub ReleaseDocument(docId As Integer, staffName As String, notes As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
+            RequireActorPermission(staffUserId, RbacPolicy.DOC_EDIT)
             If IsDatabaseConnected AndAlso AppStartup.RoutingService IsNot Nothing Then
                 If TryRunSql("ReleaseDocument", Sub() AppStartup.RoutingService.ReleaseDocument(docId, staffUserId, notes, expectedFromStatusId)) Then
                     PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
@@ -555,19 +578,23 @@ Namespace BTA_OSG
         End Sub
 
         Public Sub ArchiveDocument(docId As Integer, staffName As String, notes As String, staffUserId As Integer)
+            RequireActorPermission(staffUserId, RbacPolicy.DOC_ARCHIVE)
             If IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing AndAlso AppStartup.ReferenceDataRepo IsNot Nothing Then
                 Dim extCn As String = ""
                 Dim releaseUrl As String = ""
                 If TryRunWorkflowWrite("ArchiveDocument", Sub(tx)
                                                               Dim doc = AppStartup.DocumentRepo.GetById(docId)
                                                               If doc Is Nothing Then Throw New InvalidOperationException("Document " & docId.ToString() & " no longer exists.")
-                                                              Dim curCode = StatusCodeFor(doc.StatusID)
-                                                              If curCode <> "RELEASED" AndAlso curCode <> "APPROVED" Then
-                                                                  Throw New GuardRefusedException("Only Approved or Released documents can be filed into Central Archival.")
-                                                              End If
-                                                              Dim filed = AppStartup.ReferenceDataRepo.GetStatusByCode("FILED")
-                                                              Dim filedId = If(filed IsNot Nothing, filed.StatusID, 8)
-                                                              AppStartup.DocumentRepo.UpdateWorkflowState(docId, filedId, "Archived / Filed", Nothing, "Filed into Central Archival by " & staffName & ": " & notes, staffUserId, transaction:=tx)
+                                                               Dim curCode = StatusCodeFor(doc.StatusID)
+                                                               If Not DocumentStatus.CanTransition(curCode, "FILED") Then
+                                                                   Throw New GuardRefusedException("A document in " & DocumentStatus.DisplayName(curCode) & " cannot be filed into Central Archival.")
+                                                               End If
+                                                               Dim filed = AppStartup.ReferenceDataRepo.GetStatusByCode("FILED")
+                                                               If filed Is Nothing Then Throw New GuardRefusedException("Required status FILED is not configured.")
+                                                               Dim filedId = filed.StatusID
+                                                               If AppStartup.DocumentRepo.UpdateWorkflowStateFromStatus(docId, doc.StatusID, filedId, "Archived / Filed", Nothing, "Filed into Central Archival by " & staffName & ": " & notes, staffUserId, transaction:=tx) = 0 Then
+                                                                   Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
+                                                               End If
                                                               If AppStartup.RoutingRepo IsNot Nothing Then
                                                                   AppStartup.RoutingRepo.Insert(New RoutingLog With {
                                                                       .DocumentID = docId,
@@ -587,9 +614,6 @@ Namespace BTA_OSG
                                                               releaseUrl = doc.GoogleDriveUrl
                                                           End Sub) Then
                     PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
-                    If Not String.IsNullOrWhiteSpace(extCn) Then
-                        DocumentService.PushPortalStatusSafe(extCn, "FILED", releaseUrl:=releaseUrl)
-                    End If
                     Return
                 End If
             End If
@@ -597,19 +621,25 @@ Namespace BTA_OSG
         End Sub
 
         Public Sub ReopenForReview(docId As Integer, notes As String, staffName As String, staffUserId As Integer)
+            If Not SessionManager.ActorHasManagerRole(staffUserId) Then Throw New GuardRefusedException("Only a manager may reopen a document for review.")
+            RequireActorPermission(staffUserId, RbacPolicy.DIRECTIVE_ISSUE)
             If IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing AndAlso AppStartup.ReferenceDataRepo IsNot Nothing Then
                 Dim extCn As String = ""
                 If TryRunWorkflowWrite("ReopenForReview", Sub(tx)
                                                               Dim doc = AppStartup.DocumentRepo.GetById(docId)
                                                               If doc Is Nothing Then Throw New InvalidOperationException("Document " & docId.ToString() & " no longer exists.")
-                                                              Dim curCode = StatusCodeFor(doc.StatusID)
-                                                              If curCode = "CANCELLED" Then
-                                                                  Throw New GuardRefusedException("Voided documents cannot be reopened for review.")
-                                                              End If
-                                                              Dim review = AppStartup.ReferenceDataRepo.GetStatusByCode("FOR_REVIEW")
-                                                              Dim reviewId = If(review IsNot Nothing, review.StatusID, 2)
-                                                              Dim fromSec = If(String.IsNullOrWhiteSpace(doc.AssignedSection), SectionNames.Records, doc.AssignedSection)
-                                                              AppStartup.DocumentRepo.UpdateWorkflowState(docId, reviewId, "Secretary-General", Nothing, "Reopened for executive review by " & staffName & ": " & notes, staffUserId, transaction:=tx)
+                                                               If String.IsNullOrWhiteSpace(notes) Then Throw New GuardRefusedException("A reason is required to reopen the document for review.")
+                                                               Dim curCode = StatusCodeFor(doc.StatusID)
+                                                               If Not DocumentStatus.CanTransition(curCode, "FOR_REVIEW") Then
+                                                                   Throw New GuardRefusedException("A document in " & DocumentStatus.DisplayName(curCode) & " cannot be reopened for review.")
+                                                               End If
+                                                               Dim review = AppStartup.ReferenceDataRepo.GetStatusByCode("FOR_REVIEW")
+                                                               If review Is Nothing Then Throw New GuardRefusedException("Required status FOR_REVIEW is not configured.")
+                                                               Dim reviewId = review.StatusID
+                                                               Dim fromSec = If(String.IsNullOrWhiteSpace(doc.AssignedSection), SectionNames.Records, doc.AssignedSection)
+                                                               If AppStartup.DocumentRepo.UpdateWorkflowStateFromStatus(docId, doc.StatusID, reviewId, "Secretary-General", Nothing, "Reopened for executive review by " & staffName & ": " & notes, staffUserId, transaction:=tx) = 0 Then
+                                                                   Throw New GuardRefusedException("The document's state changed on the server. Refresh the document and try again.")
+                                                               End If
                                                               If AppStartup.RoutingRepo IsNot Nothing Then
                                                                   AppStartup.RoutingRepo.Insert(New RoutingLog With {
                                                                       .DocumentID = docId,
@@ -628,9 +658,6 @@ Namespace BTA_OSG
                                                               extCn = doc.ExternalControlNumber
                                                           End Sub) Then
                     PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
-                    If Not String.IsNullOrWhiteSpace(extCn) Then
-                        DocumentService.PushPortalStatusSafe(extCn, "FOR_REVIEW")
-                    End If
                     Return
                 End If
             End If
@@ -654,10 +681,6 @@ Namespace BTA_OSG
                                                        End If
                                                    End Sub) Then
                     PullAfterWrite("Documents", "AuditTrail")
-                    Dim pub = DocumentService.MapToPublicStatus(currentStatusCode)
-                    If Not String.IsNullOrWhiteSpace(extCn) AndAlso (pub = "Approved" OrElse pub = "Ready for Release") Then
-                        DocumentService.PushPortalStatusSafe(extCn, currentStatusCode, releaseUrl:=cleanUrl)
-                    End If
                     Return
                 End If
             End If
@@ -738,6 +761,13 @@ Namespace BTA_OSG
                 Return False
             End Try
         End Function
+
+        Private Sub RequireActorPermission(userId As Integer, permissionCode As String)
+            Dim authorized = If(IsDatabaseConnected,
+                                SessionManager.ActorHasPermission(userId, permissionCode),
+                                SessionManager.SignedInActorHasPermission(userId, permissionCode))
+            If Not authorized Then Throw New GuardRefusedException("Your signed-in account does not have permission to perform this action.")
+        End Sub
 
         ' The connected workflow-transition shell used by ArchiveDocument and ReopenForReview:
         ' one connection, one transaction, commit on success, roll back and rethrow on

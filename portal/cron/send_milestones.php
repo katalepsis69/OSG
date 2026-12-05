@@ -14,6 +14,7 @@ if (php_sapi_name() !== 'cli') {
 
 require_once __DIR__ . '/../lib/db.php';
 require_once __DIR__ . '/../lib/mail.php';
+require_once __DIR__ . '/../lib/public_status.php';
 
 $startTime = microtime(true);
 $logPrefix = '[' . date('Y-m-d H:i:s') . ' UTC] [MilestoneCron] ';
@@ -22,6 +23,55 @@ echo $logPrefix . "Starting milestone notification run...\n";
 
 try {
     $pdo = get_db();
+
+    // Claim release notifications before sending. Links are random, hashed in storage,
+    // one-use, and never included in public tracking responses.
+    $pdo->beginTransaction();
+    $releaseRows = $pdo->query("SELECT rd.id, rd.document_id, rd.file_id, rd.recipient_email, rd.attempts,
+            d.control_number, d.document_title, COALESCE(d.requester_name, r.full_name) AS requester_name
+        FROM release_deliveries rd
+        JOIN documents d ON d.id = rd.document_id
+        JOIN requesters r ON r.id = d.requester_id
+        JOIN release_files f ON f.id = rd.file_id AND f.is_current = 1
+        WHERE (rd.status IN ('queued', 'failed') AND rd.attempts < 5)
+           OR (rd.status = 'sending' AND rd.updated_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE))
+        ORDER BY rd.id LIMIT 50 FOR UPDATE SKIP LOCKED")->fetchAll();
+    $claimDelivery = $pdo->prepare("UPDATE release_deliveries SET status = 'sending', attempts = attempts + 1, updated_at = NOW() WHERE id = ?");
+    $insertToken = $pdo->prepare('INSERT INTO release_tokens (token_hash, document_id, file_id, recipient_email, expires_at) VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? HOUR))');
+    $releaseTtlHours = osg_release_token_ttl_hours();
+    $releaseJobs = [];
+    $releaseBase = defined('PORTAL_BASE_URL') ? rtrim(PORTAL_BASE_URL, '/') : 'https://portal.bta-osg.gov.ph';
+    foreach ($releaseRows as $releaseRow) {
+        $rawToken = bin2hex(random_bytes(32));
+        $pdo->prepare('UPDATE release_tokens SET revoked_at = NOW() WHERE document_id = ? AND file_id = ? AND consumed_at IS NULL AND revoked_at IS NULL')->execute([(int)$releaseRow['document_id'], (int)$releaseRow['file_id']]);
+        $insertToken->execute([hash('sha256', $rawToken), (int)$releaseRow['document_id'], (int)$releaseRow['file_id'], (string)$releaseRow['recipient_email'], $releaseTtlHours]);
+        $claimDelivery->execute([(int)$releaseRow['id']]);
+        $releaseRow['token'] = $rawToken;
+        $releaseRow['link'] = $releaseBase . '/download.php?token=' . rawurlencode($rawToken);
+        $releaseJobs[] = $releaseRow;
+    }
+    $pdo->commit();
+
+    $acceptedReleaseCount = 0;
+    $failedReleaseCount = 0;
+    foreach ($releaseJobs as $job) {
+        $link = htmlspecialchars((string)$job['link'], ENT_QUOTES, 'UTF-8');
+        $name = htmlspecialchars((string)$job['requester_name'], ENT_QUOTES, 'UTF-8');
+        $control = htmlspecialchars((string)$job['control_number'], ENT_QUOTES, 'UTF-8');
+        $title = htmlspecialchars((string)$job['document_title'], ENT_QUOTES, 'UTF-8');
+        $html = '<p>Dear ' . $name . ',</p><p>Your verified official copy for ' . $control . ' is ready: ' . $title . '.</p><p><a href="' . $link . '">Download official PDF</a></p><p>This private link expires in ' . (int)$releaseTtlHours . ' hours and can be used once. This message confirms provider acceptance, not successful delivery to your inbox.</p>';
+        $mail = send_brevo_mail((string)$job['recipient_email'], (string)$job['requester_name'], 'Official release copy: ' . (string)$job['control_number'], $html);
+        if ($mail['success']) {
+            $upd = $pdo->prepare("UPDATE release_deliveries SET status = 'accepted', provider_message_id = ?, accepted_at = NOW(), updated_at = NOW(), last_error = NULL WHERE id = ?");
+            $upd->execute([substr((string)($mail['message_id'] ?? ''), 0, 190), (int)$job['id']]);
+            $acceptedReleaseCount++;
+        } else {
+            $pdo->prepare('UPDATE release_tokens SET revoked_at = NOW() WHERE token_hash = ?')->execute([hash('sha256', (string)$job['token'])]);
+            $pdo->prepare("UPDATE release_deliveries SET status = 'failed', last_error = ?, updated_at = NOW() WHERE id = ?")->execute([substr((string)($mail['error'] ?? 'Mail provider failed'), 0, 255), (int)$job['id']]);
+            $failedReleaseCount++;
+        }
+    }
+    echo $logPrefix . "Release deliveries accepted: $acceptedReleaseCount, failed: $failedReleaseCount\n";
 
     // 1. Fetch unnotified milestones in batches of 50 where attempts < 5
     $stmt = $pdo->prepare(
@@ -32,7 +82,6 @@ try {
             pm.notification_attempts,
             d.control_number,
             d.document_title,
-            d.release_url,
             r.full_name,
             r.email
          FROM public_milestones pm
@@ -62,19 +111,9 @@ try {
         $email = (string)$item['email'];
         $title = (string)$item['document_title'];
         $time = (string)$item['milestone_time'];
-        $releaseUrl = trim((string)($item['release_url'] ?? ''));
         $milestoneId = (int)$item['milestone_id'];
 
         $trackUrl = $trackBase . '/track.php?cn=' . urlencode($controlNumber);
-        $releaseSectionHtml = '';
-        if ($releaseUrl !== '' && in_array($status, ['Approved', 'Ready for Release'], true) && str_starts_with(strtolower($releaseUrl), 'https://')) {
-            $releaseSectionHtml = '
-                <p style="margin: 16px 0; text-align: center;">
-                    <a href="' . htmlspecialchars($releaseUrl, ENT_QUOTES, 'UTF-8') . '" style="display: inline-block; background-color: #146a3d; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 4px; font-weight: bold;">
-                        View Official Digital Release Copy
-                    </a>
-                </p>';
-        }
 
         $subject = 'Status Update: ' . $controlNumber . ' is now ' . $status . ' - BTA OSG';
         $html = '
@@ -105,7 +144,7 @@ try {
                     <a href="' . htmlspecialchars($trackUrl, ENT_QUOTES, 'UTF-8') . '" style="display: inline-block; background-color: #0f2a4a; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 4px; font-weight: bold;">
                         View Full Milestone Timeline
                     </a>
-                </p>' . $releaseSectionHtml . '
+                </p>
                 <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
                 <p style="font-size: 0.8125rem; color: #94a3b8;">This is an automated notification from the BTA OSG Public Document Portal.</p>
             </div>

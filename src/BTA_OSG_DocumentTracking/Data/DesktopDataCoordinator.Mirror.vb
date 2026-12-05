@@ -11,7 +11,59 @@ Namespace BTA_OSG
     ' the mirror boundary, and reports the workstation heartbeat. Split from
     ' DesktopDataCoordinator.vb (same partial class, zero behavior change) so the
     ' dispatch file stays under the 1k-line review threshold.
-    Partial Public Class DesktopDataCoordinator
+        Partial Public Class DesktopDataCoordinator
+
+        Public Async Function PushPortalStatusOutboxAsync() As Task(Of Integer)
+            If Not IsDatabaseConnected OrElse AppStartup.PortalBridgeClient Is Nothing Then Return 0
+            If AppStartup.Settings Is Nothing OrElse AppStartup.Settings.PortalSettings Is Nothing OrElse
+               Not AppStartup.Settings.PortalSettings.PortalEnabled Then Return 0
+            Dim events As New List(Of Tuple(Of Long, String, String, Long, String))()
+            Try
+                Using conn = AppStartup.ConnectionFactory.CreateConnection()
+                    Using cmd As New Microsoft.Data.SqlClient.SqlCommand(
+                        "SELECT TOP (100) OutboxID, ControlNumber, PublicStatus, Revision, PreviousPublicStatus FROM dbo.tbl_PortalStatusOutbox WHERE DeliveredAtUTC IS NULL ORDER BY OutboxID", conn)
+                        Using reader = cmd.ExecuteReader()
+                            While reader.Read()
+                                events.Add(Tuple.Create(Convert.ToInt64(reader("OutboxID")), Convert.ToString(reader("ControlNumber")), Convert.ToString(reader("PublicStatus")), Convert.ToInt64(reader("Revision")), If(IsDBNull(reader("PreviousPublicStatus")), "", Convert.ToString(reader("PreviousPublicStatus")))))
+                            End While
+                        End Using
+                    End Using
+                End Using
+            Catch ex As Exception
+                ' A database that has not run migration 020 yet has no outbox table;
+                ' returning 0 keeps the sync tick from spamming the operator banner.
+                System.Diagnostics.Trace.WriteLine("Portal status outbox unavailable: " & ex.Message)
+                Return 0
+            End Try
+
+            Dim blockedDocuments As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            Dim delivered As Integer = 0
+            For Each statusEvent In events
+                If blockedDocuments.Contains(statusEvent.Item2) Then Continue For
+                Dim pushed As Boolean = False
+                Try
+                    pushed = Await AppStartup.PortalBridgeClient.PushPublicStatusAsync(statusEvent.Item2, statusEvent.Item3, portalRevision:=statusEvent.Item4, previousPublicStatus:=statusEvent.Item5).ConfigureAwait(False)
+                Catch
+                    pushed = False
+                End Try
+                Using conn = AppStartup.ConnectionFactory.CreateConnection()
+                    If pushed Then
+                        Using cmd As New Microsoft.Data.SqlClient.SqlCommand("UPDATE dbo.tbl_PortalStatusOutbox SET DeliveredAtUTC = SYSUTCDATETIME(), LastError = NULL WHERE OutboxID = @id AND DeliveredAtUTC IS NULL", conn)
+                            cmd.Parameters.AddWithValue("@id", statusEvent.Item1)
+                            delivered += cmd.ExecuteNonQuery()
+                        End Using
+                    Else
+                        blockedDocuments.Add(statusEvent.Item2)
+                        Using cmd As New Microsoft.Data.SqlClient.SqlCommand("UPDATE dbo.tbl_PortalStatusOutbox SET LastError = @error WHERE OutboxID = @id AND DeliveredAtUTC IS NULL", conn)
+                            cmd.Parameters.AddWithValue("@id", statusEvent.Item1)
+                            cmd.Parameters.AddWithValue("@error", "Portal did not acknowledge revision " & statusEvent.Item4.ToString())
+                            cmd.ExecuteNonQuery()
+                        End Using
+                    End If
+                End Using
+            Next
+            Return delivered
+        End Function
 
         ''' <summary>
         ''' Reads the shared SQL Server state into cache-shaped tables, one per requested
@@ -164,7 +216,9 @@ Namespace BTA_OSG
                            "ISNULL(d.FlowDirection, 'INCOMING') AS FlowDirection, ISNULL(d.AssignedSection, '') AS AssignedSection, " &
                            "CONVERT(varchar(19), d.TargetDeadlineUTC, 120) AS TargetDeadlineUTC, " &
                            "ISNULL(d.RevisionPunchlist, '') AS RevisionPunchlist, ISNULL(d.LastActionTaken, '') AS LastActionTaken, " &
-                           "ISNULL(d.ExternalControlNumber, '') AS ExternalControlNumber, ISNULL(d.RequesterGender, '') AS RequesterGender, d.RowVersion " &
+                           "ISNULL(d.ExternalControlNumber, '') AS ExternalControlNumber, ISNULL(d.RequesterGender, '') AS RequesterGender, " &
+                           "ISNULL(d.RequesterName, '') AS RequesterName, ISNULL(d.RequesterEmail, '') AS RequesterEmail, ISNULL(d.RequesterPhone, '') AS RequesterPhone, " &
+                           "ISNULL(d.SubmitterType, '') AS SubmitterType, ISNULL(d.OrganizationName, '') AS OrganizationName, ISNULL(d.Subcategory, '') AS Subcategory, ISNULL(d.Description, '') AS Description, d.RowVersion " &
                            "FROM dbo.tbl_Documents d " &
                            "LEFT JOIN dbo.tbl_DocumentTypes dt ON dt.DocumentTypeID = d.DocumentTypeID " &
                            "LEFT JOIN dbo.tbl_DocumentStatuses st ON st.StatusID = d.StatusID " &

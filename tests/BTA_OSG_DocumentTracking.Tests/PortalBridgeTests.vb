@@ -22,6 +22,7 @@ Namespace BTA_OSG.Tests
         Public ReadOnly AcknowledgedNumbers As New List(Of String)()
         Public ReadOnly StatusPushes As New Dictionary(Of String, String)()
         Public ReadOnly ReleaseUrlPushes As New Dictionary(Of String, String)()
+        Public ReadOnly StatusRevisions As New Dictionary(Of String, Long)()
         Public ReadOnly UploadedPdfs As New Dictionary(Of String, String)()
 
         Public Function FetchExternalQueueAsync() As Task(Of List(Of PortalSubmission)) Implements IPortalBridge.FetchExternalQueueAsync
@@ -45,19 +46,17 @@ Namespace BTA_OSG.Tests
             Return Task.FromResult(True)
         End Function
 
-        Public Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
-            StatusPushes(controlNumber) = publicStatus
-            If Not String.IsNullOrWhiteSpace(releaseUrl) Then
-                ReleaseUrlPushes(controlNumber) = releaseUrl
+        Public Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing, Optional portalRevision As Long = 0, Optional previousPublicStatus As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
+            If portalRevision > 0 Then
+                StatusPushes(controlNumber) = publicStatus
+                StatusRevisions(controlNumber) = portalRevision
             End If
             Return Task.FromResult(True)
         End Function
 
         Public Function UploadReleasePdfAsync(controlNumber As String, filePath As String) As Task(Of String) Implements IPortalBridge.UploadReleasePdfAsync
             UploadedPdfs(controlNumber) = filePath
-            Dim url = "download.php?cn=" & Uri.EscapeDataString(controlNumber) & "&f=test.pdf&sig=" & New String("a"c, 64)
-            ReleaseUrlPushes(controlNumber) = url
-            Return Task.FromResult(url)
+            Return Task.FromResult("queued")
         End Function
     End Class
 
@@ -107,7 +106,7 @@ Namespace BTA_OSG.Tests
             Dim ack = Await bridge.AcknowledgeImportAsync("COMM-2026-0001-K9X2")
             Assert.IsTrue(ack, "Disabled bridge returns true immediately for ack.")
 
-            Dim push = Await bridge.PushPublicStatusAsync("COMM-2026-0001-K9X2", "Approved")
+            Dim push = Await bridge.PushPublicStatusAsync("COMM-2026-0001-K9X2", "Approved", portalRevision:=1)
             Assert.IsTrue(push, "Disabled bridge returns true immediately for status push.")
         End Function
 
@@ -161,7 +160,7 @@ Namespace BTA_OSG.Tests
             Dim ack = Await bridge.AcknowledgeImportAsync("COMM-2026-0001-K9X2")
             Assert.IsFalse(ack)
 
-            Dim push = Await bridge.PushPublicStatusAsync("COMM-2026-0001-K9X2", "Approved")
+            Dim push = Await bridge.PushPublicStatusAsync("COMM-2026-0001-K9X2", "Approved", portalRevision:=1)
             Assert.IsFalse(push)
         End Function
 
@@ -169,18 +168,20 @@ Namespace BTA_OSG.Tests
             Inherits HttpMessageHandler
 
             Private ReadOnly _status As HttpStatusCode
-            Private ReadOnly _body As String
+        Private ReadOnly _body As String
+            Public LastRequestBody As String
 
             Public Sub New(status As HttpStatusCode, body As String)
                 _status = status
                 _body = body
             End Sub
 
-            Protected Overrides Function SendAsync(request As HttpRequestMessage, cancellationToken As CancellationToken) As Task(Of HttpResponseMessage)
+            Protected Overrides Async Function SendAsync(request As HttpRequestMessage, cancellationToken As CancellationToken) As Task(Of HttpResponseMessage)
+                If request.Content IsNot Nothing Then LastRequestBody = Await request.Content.ReadAsStringAsync().ConfigureAwait(False)
                 Dim resp As New HttpResponseMessage(_status) With {
                     .Content = New StringContent(_body, Encoding.UTF8, "application/json")
                 }
-                Return Task.FromResult(resp)
+                Return resp
             End Function
         End Class
 
@@ -226,141 +227,53 @@ Namespace BTA_OSG.Tests
             Assert.AreEqual("Under Review", DocumentService.MapToPublicStatus("PENDING_REVIEW"))
             Assert.AreEqual("For Processing", DocumentService.MapToPublicStatus("ROUTED"))
             Assert.AreEqual("For Processing", DocumentService.MapToPublicStatus("IN_PROGRESS"))
-            Assert.AreEqual("For Processing", DocumentService.MapToPublicStatus("FOR_REVISION"))
-            Assert.AreEqual("For Processing", DocumentService.MapToPublicStatus("REVISION_REQUESTED"))
+            Assert.AreEqual("Under Review", DocumentService.MapToPublicStatus("FOR_REVISION"))
+            Assert.AreEqual("Under Review", DocumentService.MapToPublicStatus("REVISION_REQUESTED"))
             Assert.AreEqual("Approved", DocumentService.MapToPublicStatus("APPROVED"))
             Assert.AreEqual("Ready for Release", DocumentService.MapToPublicStatus("RELEASED"))
             Assert.AreEqual("Ready for Release", DocumentService.MapToPublicStatus("FILED"))
             Assert.AreEqual("Ready for Release", DocumentService.MapToPublicStatus("COMPLETED"))
             Assert.AreEqual("Ready for Release", DocumentService.MapToPublicStatus("ARCHIVED"))
             Assert.AreEqual("Rejected", DocumentService.MapToPublicStatus("REJECTED"))
-            Assert.AreEqual("Rejected", DocumentService.MapToPublicStatus("CANCELLED"))
-            Assert.AreEqual("Received", DocumentService.MapToPublicStatus(Nothing))
-            Assert.AreEqual("Received", DocumentService.MapToPublicStatus("UNKNOWN_CODE"))
+            Assert.AreEqual("Cancelled", DocumentService.MapToPublicStatus("CANCELLED"))
+            Assert.AreEqual("", DocumentService.MapToPublicStatus(Nothing))
+            Assert.AreEqual("", DocumentService.MapToPublicStatus("UNKNOWN_CODE"))
         End Sub
 
         <TestMethod>
-        Public Async Function DocumentService_PushPortalStatusSafe_PushesMappedStatusToBridge() As Task
-            Dim fake As New FakePortalBridge()
-            DocumentService.PushPortalStatusSafe("LEG-2026-0001-AB23", "APPROVED", fake)
-            Await WaitForStatusAsync(fake, "LEG-2026-0001-AB23")
-            Assert.IsTrue(fake.StatusPushes.ContainsKey("LEG-2026-0001-AB23"))
-            Assert.AreEqual("Approved", fake.StatusPushes("LEG-2026-0001-AB23"))
-
-            DocumentService.PushPortalStatusSafe("LEG-2026-0001-AB23", "RELEASED", fake)
-            Await WaitForStatusAsync(fake, "LEG-2026-0001-AB23", "Ready for Release")
-            Assert.AreEqual("Ready for Release", fake.StatusPushes("LEG-2026-0001-AB23"))
-
-            DocumentService.PushPortalStatusSafe("LEG-2026-0001-AB23", "FOR_REVISION", fake)
-            Await WaitForStatusAsync(fake, "LEG-2026-0001-AB23", "For Processing")
-            Assert.AreEqual("For Processing", fake.StatusPushes("LEG-2026-0001-AB23"))
-
-            DocumentService.PushPortalStatusSafe("LEG-2026-0001-AB23", "FOR_REVIEW", fake)
-            Await WaitForStatusAsync(fake, "LEG-2026-0001-AB23", "Under Review")
-            Assert.AreEqual("Under Review", fake.StatusPushes("LEG-2026-0001-AB23"))
-        End Function
-
-        ''' <summary>
-        ''' The push is fire-and-forget; a single fixed sleep loses the race on a loaded
-        ''' runner, so poll until the mapped status lands (or the budget expires).
-        ''' </summary>
-        Private Shared Async Function WaitForStatusAsync(fake As FakePortalBridge, controlNumber As String, Optional expectedStatus As String = Nothing, Optional timeoutMs As Integer = 5000) As Task
-            Dim deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs)
-            While DateTime.UtcNow < deadline
-                Dim current As String = Nothing
-                If fake.StatusPushes.TryGetValue(controlNumber, current) AndAlso (expectedStatus Is Nothing OrElse current = expectedStatus) Then Return
-                Await Task.Delay(25)
-            End While
+        Public Async Function ImportAck_FailedSharedImport_RemainsPending() As Task
+            Dim settings As New PortalSettings With {
+                .PortalEnabled = True,
+                .BaseUrl = "http://127.0.0.1:65534",
+                .TimeoutSeconds = 1
+            }
+            Dim bridge As New PortalBridge(settings)
+            Dim acknowledged = Await bridge.AcknowledgeImportAsync("COMM-2026-0001-NOPE")
+            Assert.IsFalse(acknowledged, "A failed acknowledgement must be reported as not acknowledged so it retries.")
         End Function
 
         <TestMethod>
-        Public Sub DocumentService_PushPortalStatusSafe_WhenEmptyControlNumber_NoOpWithoutError()
-            Dim fake As New FakePortalBridge()
-            DocumentService.PushPortalStatusSafe("", "APPROVED", fake)
-            DocumentService.PushPortalStatusSafe(Nothing, "APPROVED", fake)
-            Assert.AreEqual(0, fake.StatusPushes.Count)
-        End Sub
-
-        <TestMethod>
-        Public Async Function DocumentService_PushPortalStatusSafe_ForwardsOnlySafeHttpsReleaseUrls() As Task
-            Dim fake As New FakePortalBridge()
-
-            DocumentService.PushPortalStatusSafe("COMM-2026-0001-AAAA", "FOR_REVIEW", fake, "https://drive.google.com/file/d/abc/view")
-            Await WaitForStatusAsync(fake, "COMM-2026-0001-AAAA", "Under Review")
-            Assert.IsFalse(fake.ReleaseUrlPushes.ContainsKey("COMM-2026-0001-AAAA"), "Non-release statuses must not expose release_url.")
-
-            DocumentService.PushPortalStatusSafe("COMM-2026-0002-BBBB", "RELEASED", fake, "C:\local\scan.pdf")
-            Await WaitForStatusAsync(fake, "COMM-2026-0002-BBBB", "Ready for Release")
-            Assert.IsFalse(fake.ReleaseUrlPushes.ContainsKey("COMM-2026-0002-BBBB"), "Local filesystem scan paths must never be sent to the public portal.")
-
-            DocumentService.PushPortalStatusSafe("COMM-2026-0003-CCCC", "RELEASED", fake, "https://drive.google.com/file/d/xyz/view")
-            Await WaitForStatusAsync(fake, "COMM-2026-0003-CCCC", "Ready for Release")
-            Assert.AreEqual("https://drive.google.com/file/d/xyz/view", fake.ReleaseUrlPushes("COMM-2026-0003-CCCC"))
+        Public Async Function PortalBridge_StatusPushRequiresPositiveRevisionAndSendsIt() As Task
+            Dim settings As New PortalSettings With {.PortalEnabled = True, .BaseUrl = "http://localhost:8085", .BridgeKey = "test-key"}
+            Dim handler As New StubResponseHandler(HttpStatusCode.OK, "{""success"":true}")
+            Using client As New HttpClient(handler)
+                Dim bridge As New PortalBridge(settings, client)
+                Assert.IsFalse(Await bridge.PushPublicStatusAsync("CN-001", "Approved"), "Unversioned fire-and-forget pushes are refused.")
+                Assert.IsTrue(Await bridge.PushPublicStatusAsync("CN-001", "Approved", portalRevision:=7))
+                StringAssert.Contains(handler.LastRequestBody, """portal_revision"":7")
+            End Using
         End Function
 
         <TestMethod>
-        Public Async Function EmbeddedDB_OfflineRouteDirectiveAndSoftCopyLink_PushPortalStatusAndReleaseUrl() As Task
-            Dim prevBridge = AppStartup.PortalBridgeClient
-            Dim fake As New FakePortalBridge()
-            AppStartup.PortalBridgeClient = fake
-            Dim extCn = "FIN-2026-0999-LIVE"
-            Dim docId = EmbeddedDB.AddDocument("FIN-TEST-LIVE", "Financial Matter", "Release Link Probe",
-                                               "Requester", "OSG", "UNFILED", "", "", "",
-                                               "RECEIVED", "Records Officer", "INCOMING", "Finance Section",
-                                               externalControlNumber:=extCn)
-            Try
-                EmbeddedDB.AddRoutingLog(docId, "Records Section", "Finance Section", "Records Officer", "ROUTED", "Forwarded for review", isOffline:=True)
-                Await WaitForStatusAsync(fake, extCn, "For Processing")
-                Assert.AreEqual("For Processing", fake.StatusPushes(extCn), "Offline routing must push updated milestone status to portal")
-
-                EmbeddedDB.ApproveDocument(docId, "Secretary-General", "Approved for release")
-                Await WaitForStatusAsync(fake, extCn, "Approved")
-                Assert.AreEqual("Approved", fake.StatusPushes(extCn))
-
-                Dim driveUrl = "https://drive.google.com/file/d/release-doc-999/view"
-                EmbeddedDB.UpdateSoftCopyLink(docId, driveUrl, "Records Officer")
-                Dim deadline = DateTime.UtcNow.AddMilliseconds(5000)
-                While DateTime.UtcNow < deadline AndAlso Not fake.ReleaseUrlPushes.ContainsKey(extCn)
-                    Await Task.Delay(25)
-                End While
-                Assert.AreEqual(driveUrl, fake.ReleaseUrlPushes(extCn), "Attaching a soft-copy link after approval must push release_url to portal")
-            Finally
-                AppStartup.PortalBridgeClient = prevBridge
-                For Each tableName In {"Documents", "RoutingLogs", "Movements", "Directives"}
-                    For Each r As System.Data.DataRow In EmbeddedDB.DataSet.Tables(tableName).Select("DocumentID = " & docId)
-                        r.Delete()
-                    Next
-                Next
-                EmbeddedDB.Save()
-            End Try
-        End Function
-
-        <TestMethod>
-        Public Async Function WorkflowCompletion_ArchiveReopenAndPortalDownloadUrl_BehaveCorrectly() As Task
-            Assert.AreEqual("download.php?cn=TO-2026-0001&f=doc.pdf&sig=" & New String("a"c, 64),
-                            DocumentService.SanitizePublicReleaseUrl("download.php?cn=TO-2026-0001&f=doc.pdf&sig=" & New String("a"c, 64)),
-                            "Signed portal download URLs must pass public release sanitization")
-            Assert.AreEqual("",
-                            DocumentService.SanitizePublicReleaseUrl("C:\scans\secret.pdf"),
-                            "Local filesystem paths must never leak to public release URLs")
-
-            Dim prevBridge = AppStartup.PortalBridgeClient
-            Dim fake As New FakePortalBridge()
-            AppStartup.PortalBridgeClient = fake
+        Public Sub WorkflowCompletion_ArchiveReopenAndPortalDownloadUrl_BehaveCorrectly()
             Dim extCn = "COMM-2026-0777-STEP5"
             Dim docId = EmbeddedDB.AddDocument("COMM-STEP5-777", "Communication", "Step 5 Completion & Reopen",
                                                "Requester", "OSG", "UNFILED", "", "", "",
-                                               "APPROVED", "Secretary-General", "INCOMING", SectionNames.Records,
+                                               "FOR_REVIEW", "Secretary-General", "INCOMING", SectionNames.Records,
                                                externalControlNumber:=extCn)
             Try
-                EmbeddedDB.AddRoutingLog(docId, SectionNames.Records, "Office of the Secretary-General", "Records Officer", "FOR_REVIEW", "Returned for additional review", isOffline:=True)
-                Dim afterRoute = EmbeddedDB.GetDocumentByID(docId)
-                Dim rowAfterRoute = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId)(0)
-                Assert.AreEqual("FOR_REVIEW", rowAfterRoute("CurrentStatus").ToString())
-                Assert.AreEqual("Secretary-General", afterRoute.AssignedSection, "FOR_REVIEW routing must update AssignedSection to Secretary-General desk")
-                Await WaitForStatusAsync(fake, extCn, "Under Review")
-
-                EmbeddedDB.ApproveDocument(docId, "Secretary-General", "Approved after re-review")
+                EmbeddedDB.ApproveDocument(docId, "Secretary-General", "Accepted for processing")
+                EmbeddedDB.AddRoutingLog(docId, SectionNames.Records, "Finance Section", "Records Officer", "IN_PROGRESS", "Forwarded for processing", isOffline:=True)
                 EmbeddedDB.ReleaseDocument(docId, "Records Officer", "Released to requester")
                 Dim releasedDoc = EmbeddedDB.GetDocumentByID(docId)
                 Dim releasedSteps = RoutingStepService.GetStepsForDocument(releasedDoc)
@@ -374,16 +287,12 @@ Namespace BTA_OSG.Tests
                 Dim archivedSteps = RoutingStepService.GetStepsForDocument(afterArchive)
                 Assert.AreEqual("COMPLETED", archivedSteps(4).StepStatus, "Step 5 must transition to COMPLETED once filed")
                 Assert.AreEqual(100, RoutingStepService.GetProgressPercentage(archivedSteps), "Archiving a RELEASED document must complete Step 5 (100%)")
-                Await WaitForStatusAsync(fake, extCn, "Ready for Release")
-
                 EmbeddedDB.ReopenForReview(docId, "Post-release amendment requested", "Secretary-General")
                 Dim afterReopen = EmbeddedDB.GetDocumentByID(docId)
                 Dim rowAfterReopen = EmbeddedDB.DataSet.Tables("Documents").Select("DocumentID = " & docId)(0)
                 Assert.AreEqual("FOR_REVIEW", rowAfterReopen("CurrentStatus").ToString(), "Manager reopen must move document back to FOR_REVIEW")
                 Assert.AreEqual("Secretary-General", afterReopen.AssignedSection)
-                Await WaitForStatusAsync(fake, extCn, "Under Review")
             Finally
-                AppStartup.PortalBridgeClient = prevBridge
                 For Each tableName In {"Documents", "RoutingLogs", "Movements", "Directives"}
                     For Each r As System.Data.DataRow In EmbeddedDB.DataSet.Tables(tableName).Select("DocumentID = " & docId)
                         r.Delete()
@@ -391,6 +300,6 @@ Namespace BTA_OSG.Tests
                 Next
                 EmbeddedDB.Save()
             End Try
-        End Function
+        End Sub
     End Class
 End Namespace

@@ -39,22 +39,29 @@ function osg_rate_limit(string $bucket, int $max, int $windowSeconds): bool {
 
     $fp = fopen($file, 'c+');
     if (!$fp) {
-        return true;
+        return false;
     }
 
     // One exclusive lock covers read, prune, and append: a shared-lock read let
     // concurrent requests all observe the pre-increment count and slip past the cap.
-    $allowed = true;
+    $allowed = false;
     if (flock($fp, LOCK_EX)) {
-        $decoded = json_decode((string)stream_get_contents($fp), true);
+        $raw = (string)stream_get_contents($fp);
+        $decoded = json_decode($raw, true);
+        if ($raw !== '' && !is_array($decoded)) {
+            flock($fp, LOCK_UN);
+            fclose($fp);
+            return false;
+        }
         if (is_array($decoded)) {
             $requests = array_values(array_filter($decoded, fn($ts) => ($now - (int)$ts) < $windowSeconds));
         }
         if (count($requests) < $max) {
             $requests[] = $now;
-            ftruncate($fp, 0);
-            rewind($fp);
-            fwrite($fp, json_encode($requests));
+            $encoded = json_encode($requests);
+            if ($encoded !== false && ftruncate($fp, 0) && rewind($fp) && fwrite($fp, $encoded) === strlen($encoded) && fflush($fp)) {
+                $allowed = true;
+            }
         } else {
             $allowed = false;
         }

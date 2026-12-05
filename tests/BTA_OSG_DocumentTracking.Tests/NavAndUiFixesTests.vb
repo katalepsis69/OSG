@@ -1218,6 +1218,7 @@ Namespace BTA_OSG.Tests
                         Assert.IsFalse(btnAttachApproved.Enabled, "Attach Link must stay disabled until the document is RELEASED")
                     End Using
 
+                    EmbeddedDB.AddRoutingLog(docId, "Records Section", "Records Section", "Soft Copy Staff", "IN_PROGRESS", "Preparing release", isOffline:=True)
                     EmbeddedDB.ReleaseDocument(docId, "Soft Copy Staff", "Released for final attachment")
 
                     mainFrm.AuthenticateUser("UIATTACHNO")

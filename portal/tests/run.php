@@ -90,7 +90,7 @@ $tests = [
         if (!isset($result['errors']['organization_name'])) {
             throw new RuntimeException('An organization submission needs an organization name.');
         }
-        $ok = osg_validate_intake(array_merge($validBase, ['organization_name' => 'Community Office']));
+        $ok = osg_validate_intake(array_merge($validBase, ['submitter_type' => 'organization', 'organization_name' => 'Community Office']));
         if ($ok['errors'] !== [] || $ok['organization_name'] !== 'Community Office') {
             throw new RuntimeException('Organization name must be kept for that submission.');
         }

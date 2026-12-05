@@ -738,7 +738,7 @@ $activePage = 'index';
                 try {
                     window.localStorage.setItem(storageKey, JSON.stringify({
                         full_name: fullName ? fullName.value.trim() : '',
-                        gender: elGender ? elGender.value : 'Prefer not to say',
+                        gender: elGender ? elGender.value : '',
                         email: email ? email.value.trim() : '',
                         phone: phone ? phone.value.trim() : '',
                         organization_name: elOrganization ? elOrganization.value.trim() : ''

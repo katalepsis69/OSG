@@ -1,0 +1,164 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace></RootNamespace>
+    <HighDpiMode>SystemAware</HighDpiMode>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionStrict>On</OptionStrict>
+    <OptionCompare>Binary</OptionCompare>
+    <OptionInfer>On</OptionInfer>
+    <ApplicationIcon>Resources\app.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0+2026-12-08T11:10:00Z</InformationalVersion>
+    <Company>Bangsamoro Transition Authority</Company>
+    <Product>BTA OSG Document Tracking &amp; Monitoring System</Product>
+    <Description>Parliamentary Document Status Tracking and Monitoring System</Description>
+    <Copyright>Copyright © 2026 Bangsamoro Transition Authority - Office of the Secretary-General</Copyright>
+  </PropertyGroup>
+
+  <!-- Release publish ships one self-contained exe. Native SqlClient libraries are
+       embedded so nothing sits loose next to it; the bundle is compressed; debug
+       symbols are embedded so no .pdb is emitted; SqlClient's translated error
+       satellites are trimmed to English (the UI is English-only). Config json
+       files deliberately stay loose under Resources\ so IT can edit the
+       connection string without a rebuild. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>embedded</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.0.1" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Resources\appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Resources\appsettings.Production.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <Content Include="Resources\app.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Resources\bta_logo.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Resources\logo_64.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Resources\logo_48.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Resources\icons\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <EmbeddedResource Include="Resources\icons\*.png">
+      <LogicalName>icons.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <!-- The canonical schema rides inside the exe (logical names are explicit because the
+       RootNamespace is empty), so the setup wizard's Prepare Server needs no scripts on
+       disk and db/scripts never has to ship with a publish. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\db\scripts\001_create_database.sql">
+      <LogicalName>osgsql.001_create_database.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\002_create_reference_tables.sql">
+      <LogicalName>osgsql.002_create_reference_tables.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\003_create_security_tables.sql">
+      <LogicalName>osgsql.003_create_security_tables.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\004_create_document_tables.sql">
+      <LogicalName>osgsql.004_create_document_tables.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\005_create_audit_tables.sql">
+      <LogicalName>osgsql.005_create_audit_tables.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\006_create_indexes.sql">
+      <LogicalName>osgsql.006_create_indexes.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\007_create_seed_data.sql">
+      <LogicalName>osgsql.007_create_seed_data.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\008_osg_target_migration.sql">
+      <LogicalName>osgsql.008_osg_target_migration.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\009_portal_external_control_number.sql">
+      <LogicalName>osgsql.009_portal_external_control_number.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\010_osg_workstation_alignment.sql">
+      <LogicalName>osgsql.010_osg_workstation_alignment.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\011_create_workstation_heartbeat.sql">
+      <LogicalName>osgsql.011_create_workstation_heartbeat.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\012_retire_bootstrap_admin.sql">
+      <LogicalName>osgsql.012_retire_bootstrap_admin.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\013_realign_document_sequences.sql">
+      <LogicalName>osgsql.013_realign_document_sequences.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\014_audit_hash_chain.sql">
+      <LogicalName>osgsql.014_audit_hash_chain.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\015_replay_and_integrity_fixes.sql">
+      <LogicalName>osgsql.015_replay_and_integrity_fixes.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\016_add_requester_gender.sql">
+      <LogicalName>osgsql.016_add_requester_gender.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\017_add_directive_assignee.sql">
+      <LogicalName>osgsql.017_add_directive_assignee.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\018_add_rejected_status.sql">
+      <LogicalName>osgsql.018_add_rejected_status.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\019_portal_intake_snapshots.sql">
+      <LogicalName>osgsql.019_portal_intake_snapshots.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\020_portal_status_outbox.sql">
+      <LogicalName>osgsql.020_portal_status_outbox.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\021_role_workflow_permissions.sql">
+      <LogicalName>osgsql.021_role_workflow_permissions.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\db\scripts\022_remove_travel_and_restrict_sg.sql">
+      <LogicalName>osgsql.022_remove_travel_and_restrict_sg.sql</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>BTA_OSG_DocumentTracking.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>BTA_OSG_Benchmarks</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <!-- WebView2 targets automatically reference Microsoft.Web.WebView2.Wpf.dll even in pure
+       WinForms apps, triggering MSB3277 WindowsBase conflicts with .NET 10.
+       Removing the unneeded WPF reference eliminates the conflict warning cleanly. -->
+  <Target Name="ExcludeWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(FileName)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

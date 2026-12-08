@@ -402,207 +402,46 @@ Namespace BTA_OSG
             Return String.Join(Environment.NewLine, parts)
         End Function
 
-        ' Offline fallback changelog and pre-2.1 history. Curated by hand: the fallback
-        ' must carry the running version's notes, so every release adds its entry here.
-        ' The publish flow never patches this source.
+        Public Shared ReadOnly CurrentReleaseChangelogMarkdown As String = Lines(
+            "### What's New in v1.0.0",
+            "",
+            "#### Documents and routing",
+            "- Five desktop roles match current OPSEC operations: Secretary-General, Records Section, Secretariat, Legislative Section, and Finance Section. Travel Section is retired, and travel requests now file under Regular Communication (Secretariat).",
+            "- Secretary-General signs in to Executive Home with three live charts (Workload by Section, Pipeline Status and Deadlines, and By Category) and defaults to the Awaiting SG Decision queue, with a toggle for All Sections Live. Document Registry and Portal Intake stay hidden for Secretary-General.",
+            "- Secretary-General retains global oversight, approval, revision orders, rejection, reopening, voiding, and user and RFID management. Registration, routing, editing details, storage transfers, filing, and portal imports belong to section staff.",
+            "- Sections that register a document keep visibility of it across dashboards and Search and Storage even after routing forward, and active creators and custodians can amend metadata via Edit Details in Document Details.",
+            "- Document Details includes + Issue Directive inside SG Directives Timeline for authorized officers (excluding closing shortcuts that bypass release or filing), while assigned officers confirm receipt with Acknowledge Directive.",
+            "- Document Registry requires a scanned PDF or soft-copy link before registration proceeds, and clears stale validation errors on retry.",
+            "- Release processing asks to attach or upload a soft-copy PDF only for Portal Intake submissions or records without an attached soft copy.",
+            "",
+            "#### Filters and search",
+            "- Search and Storage keeps section access rules consistent across grids, filters, Quick View, and printed routing slips, and preserves Assigned Section visibility before Status.",
+            "- Dashboard filters no longer reset unrelated screens, and switching badges clears inherited section filters for the incoming desk.",
+            "",
+            "#### Improvements",
+            "- Desktop headers, titles, and slips now display Office of the Parliament Secretary (OPSEC).",
+            "- Before RFID badge sign-in, the workspace remains locked and navigation stays hidden until an active officer signs in.",
+            "- User and RFID Admin removes Secretary-General from the new-user role list once claimed, removes Staff Operational Privileges checkboxes, and hides User and RFID Admin and Audit Trail from section sidebars.",
+            "- Standalone SG Directives sidebar tab is removed for all users; executive actions stay inside Document Details.",
+            "- Public intake portal checks requester names and organization entries, blocks copied privacy consent text, screens non-PII text via Cloudflare Workers AI (with Google Gemini fallback) to block gibberish, profanity, jokes, and mismatched fields before OTP, and adds a Clarify wording helper without sending contact details or inventing facts.",
+            "- Portal tracking stays status-only while approved soft-copy PDFs deliver as 48-hour, one-use private email download links once Ready for Release.",
+            "",
+            "#### Fixes",
+            "- Stopped background status and portal sync timers from causing grid and sidebar flicker on idle workstations.",
+            "- Fixed executive promotion and role updates so updated roles take effect cleanly on next sync and sign-in.",
+            "- Fixed User and RFID Admin role hints so underscores display cleanly without stray shortcut underlines.",
+            "- Fixed portal status bridge sync ordering in Demo mode and held milestone release emails until public status reaches Ready for Release."
+        )
+
+        ' Offline fallback changelog aligned to the v1.0.0 baseline.
         Private Shared Function GetLocalHistory() As List(Of LocalHistoryEntry)
-            Dim history As New List(Of LocalHistoryEntry)()
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "3.2",
-                .ReleaseDate = New DateTime(2026, 11, 9),
-                .MarkdownBody = Lines(
-                    "### What's New in v3.2",
-                    "",
-                    "#### Keyboard",
-                    "- Alt+C closes the What's New window again. Download stop button renamed Stop Download, shortcut Alt+S (old Cancel button fought Close for the same shortcut).",
-                    "- Enter and Escape close the What's New window.",
-                    "- Tunnel dialog: Enter and Escape never stop a live tunnel. Stopping takes a real click on Stop Tunnel.",
-                    "",
-                    "#### Improvements",
-                    "- Starting the Cloudflare Tunnel opens a dialog with a QR code. Scan it with a phone camera instead of typing the address. Link is copied to the clipboard automatically, and the dialog has an Open in Browser button.",
-                    "- The tunnel starter script opens a local page with the same QR code and a copy button.",
-                    "- What's New groups releases by month. Current month open, older months collapsed, click a month heading to open it. Every release keeps its real date.",
-                    "- Portal pages: keyboard focus visible on every control, submission form split into labeled sections with per-category help, Public Sans font, header decision settled with the seal on the left.",
-                    "",
-                    "#### Fixes",
-                    "- Closing the What's New window during an update download now stops the download. The old version kept the download running invisibly and quit the whole app when it finished. The app only quits when you click Update and Restart Now.",
-                    "- A failed update download shows the reason in the progress line. The old version raised an error box Windows could not place.",
-                    "- Portal contact details carry the ""(to be confirmed)"" note on every page, including the receipt (the receipt page was the one spot missing it).",
-                    "- Phone view: the small government line in the header bumped to 12px, was 10px."
-                )
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "3.1",
-                .ReleaseDate = New DateTime(2026, 11, 7),
-                .MarkdownBody = Lines(
-                    "### What's New in v3.1",
-                    "",
-                    "#### Keyboard",
-                    "- Enter opens the selected document on the Dashboard, Document Registry, and Search lists. Shift+Enter opens a compact Quick View card showing the code, status, current desk, deadline, and last action, with a Full Details button for the complete window.",
-                    "- Ctrl+1 through Ctrl+8 jump straight to the eight sidebar screens.",
-                    "- Ctrl+C copies selected rows together with their column headers, ready to paste into Excel.",
-                    "- Alt+C no longer blocks the Cloudflare Tunnel shortcut on Portal Intake.",
-                    "",
-                    "#### Documents and routing",
-                    "- When a document is routed to your desk, the Document Registry button shows the pending count and the seat plays a short chime. Opening the list clears the badge. Documents you registered or imported yourself never chime back at you.",
-                    "- Target deadlines are colored in every document list: red when overdue, amber within 24 hours, plain once the document is filed or completed.",
-                    "- Route Selection: select several documents, enter the destination once, and each one routes from its own current desk. The summary names any document that could not move and why.",
-                    "- The Route dialog opens with the document's current desk in From Office (it previously recorded the destination office, which wrote wrong custody logs) and suggests every office already on file in To Office, prefilled with the last hop.",
-                    "- Registration keeps the origin, destination, cabinet, shelf, and box fields after each submission. A Clear Form button resets everything. Assigned Staff defaults to the signed-in officer.",
-                    "- The document window gains an Acknowledge Directive button for the assigned officer. The confirmation is recorded in the audit trail.",
-                    "",
-                    "#### Filters and search",
-                    "- The Dashboard gains a Status filter and an Assigned to Me checkbox. Both are remembered between sessions; a filter that no longer exists falls back to All.",
-                    "- Search now matches shelf number, box code, and the external control number.",
-                    "- The portal queue can import several submissions in one pass, with one confirmation and an outcome count at the end.",
-                    "",
-                    "#### Fixes",
-                    "- Fixed a crash when opening Quick View for a document another workstation had just removed.",
-                    "- A portal submission imported while offline now carries the requester's gender to the server on reconnect instead of dropping it.",
-                    "- Access and validation messages keep their warning color instead of inheriting the previous message's.",
-                    "- A failed sync raises a warning on the status bar instead of failing silently.",
-                    "- The update download has a Cancel button. Canceling removes the partial file and leaves the installed version untouched.",
-                    "- Status messages return to Ready after a few seconds; warnings and refusals stay until replaced.",
-                    "- The portal Assistance Desk email and trunkline are labeled as pending confirmation until the office verifies them.",
-                    "",
-                    "#### Under the hood",
-                    "- Reorganized internal code with no behavior change: the offline replay engine, the session logic, and the security helpers each live in their own files, and unused code was removed. The published download is roughly half a megabyte smaller."
-                )
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "3.0",
-                .ReleaseDate = New DateTime(2026, 11, 2),
-                .MarkdownBody = Lines(
-                    "### What's New in v3.0",
-                    "",
-                    "- Updated: improvements to the Configuration module, improvements to the Data module, a sturdier offline data engine, smoother sign-in and server connection."
-                )
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.9",
-                .ReleaseDate = New DateTime(2026, 10, 31),
-                .MarkdownBody = Lines(
-                    "### What's New in v2.9",
-                    "",
-                    "- Updated: improvements to the BTA_OSG_DocumentTracking module, improvements to the Data module, smoother sign-in and server connection, a smoother, glitch-free Document Details and History window."
-                )
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.8",
-                .ReleaseDate = New DateTime(2026, 10, 6),
-                .MarkdownBody = Lines(
-                    "### What's New in v2.8",
-                    "",
-                    "- bug fixes: data sync, routing safeguards, and UI polish"
-                )
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.7",
-                .ReleaseDate = New DateTime(2026, 10, 3),
-                .MarkdownBody = Lines(
-                    "### What's New in v2.7",
-                    "",
-                    "- Update the update system and the What's New window: same-version republishes now reach installed workstations, and release dates are back in the changelog",
-                    "- Rework the What's New window: changelog now comes from GitHub releases",
-                    "- Updated: main window improvements, a clearer, more complete What's New window, improvements to the BTA_OSG_DocumentTracking module, a better update experience."
-                )
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.6",
-                .ReleaseDate = New DateTime(2026, 10, 3),
-                .MarkdownBody = Lines(
-                    "### What's New in v2.6",
-                    "",
-                    "- The Document Details and History window is smoother: resizing or maximizing it no longer leaves flicker, ghost copies, or black marks, especially on the Document Overview tab.",
-                    "- The step-by-step routing roadmap now reflects where documents really are: a freshly registered document starts at its assigned desk (step 2) instead of skipping ahead to the Secretary-General's step."
-                )
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.5",
-                .ReleaseDate = New DateTime(2026, 10, 3),
-                .Bullets = New List(Of String) From {
-                    "Details Window Stability: Fixed flickering, ghosting, and black leftovers when resizing or maximizing, especially on the Document Overview tab.",
-                    "Truthful Roadmap: The step-by-step custody roadmap now shows where a document really is; freshly registered documents start at their assigned desk.",
-                    "Real Timestamps Only: The roadmap and routing slip no longer invent completion dates; dates appear as actions truly happen.",
-                    "Offline Routing Integrity: Routing a document offline now updates its status together with the custody log, matching the connected flow."
+            Return New List(Of LocalHistoryEntry) From {
+                New LocalHistoryEntry With {
+                    .VersionText = "1.0.0",
+                    .ReleaseDate = New DateTime(2026, 12, 8),
+                    .MarkdownBody = CurrentReleaseChangelogMarkdown
                 }
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.4",
-                .ReleaseDate = New DateTime(2026, 10, 3),
-                .Bullets = New List(Of String) From {
-                    "Sidebar Navigation: Relocated What's New button to the bottom of the left navigation pane for easy access.",
-                    "Top Header: Cleaned up the top banner to keep focus on badge scanning and user logout.",
-                    "Clean Dialog Header: Removed circular badge graphic for a clean, distraction-free update window."
-                }
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.3",
-                .ReleaseDate = New DateTime(2026, 10, 3),
-                .Bullets = New List(Of String) From {
-                    "Sharp Desktop Icons: Integrated 23 clean vector icons that stay sharp on all monitor display scalings.",
-                    "Theme Contrast Tinting: Icons adapt automatically to match screen theme colors for high readability.",
-                    "Scanned Attachments Folder: Station option to centralize PDF document scans into a shared drive folder.",
-                    "Performance Tuning: Reduced workstation memory usage and improved application startup speed."
-                }
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.1",
-                .ReleaseDate = New DateTime(2026, 10, 3),
-                .Bullets = New List(Of String) From {
-                    "What's New & Release Changelogs: Integrated release history and update notification window.",
-                    "1-Click System Updates: Self-service update checker querying GitHub Releases with automated in-place restart.",
-                    "Embedded Assembly Metadata: Official Bangsamoro Transition Authority metadata headers to prevent heuristic antivirus flagging.",
-                    "Automated Stream Unblocking: Updated binaries automatically strip Windows Mark-of-the-Web zone identifiers.",
-                    "Audit Trail Hash Chain: Cryptographic SHA-256 seal chains for tamper-evident document action logging.",
-                    "Multi-Workstation Sync: Background peer heartbeat discovery and non-blocking SQL Server mirror merges."
-                }
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "2.0.0",
-                .HeaderText = "v2.0 - September 2026",
-                .Bullets = New List(Of String) From {
-                    "External Intake Web Portal: Citizen and ministry intake portal with OTP verification and tracking.",
-                    "Routing Slip Print Engine: Standard Bangsamoro parliamentary document routing slip print service.",
-                    "Executive Action Directives: Secretary-General revision loops and status routing.",
-                    "Controlled Storage Tracking: Cabinet, shelf, and box physical archive movement tracking.",
-                    "High-DPI Civic Calm Theme: Accessible, high-contrast desktop visual design."
-                }
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "1.5.0",
-                .HeaderText = "v1.5 - August 2026",
-                .Bullets = New List(Of String) From {
-                    "RFID Dual-Factor Security: Contactless smart card authentication with terminal auto-lockout defense.",
-                    "Offline Outbox: Background sync to SQL Server with automatic offline cache fallback.",
-                    "Role-Based Access Control: Granular permissions for Records Officers, Legal Counsel, and Office of the Parliament Secretary (OPSEC)."
-                }
-            })
-
-            history.Add(New LocalHistoryEntry With {
-                .VersionText = "1.0.0",
-                .HeaderText = "v1.0 - July 2026",
-                .Bullets = New List(Of String) From {
-                    "Document Tracking Engine: Central database tracking for communications, bills, vouchers, and travel orders.",
-                    "Sequential Tracking Numbers: Automated document tracking code generator (COMM, LEG, FIN, TO).",
-                    "OPSEC Desk Routing: Digital document routing and status transitions between division desks."
-                }
-            })
-
-            Return history
+            }
         End Function
 
         ' Pad missing version parts with zero so "2.1" and "2.1.0.0" produce the same key.

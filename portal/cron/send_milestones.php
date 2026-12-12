@@ -78,15 +78,15 @@ try {
         $trackUrl = $trackBase . '/track.php?cn=' . urlencode($controlNumber);
 
         if ($status === 'Rejected' && $isRestricted) {
-            $subject = 'Restricted Document Notice: ' . $controlNumber . ' - BTA OSG';
+            $subject = 'Restricted Document Notice: ' . $controlNumber . ' - BTA OPSEC';
             $html = osg_build_prohibited_notice_email($name, $controlNumber, $title, (string)($item['public_notice'] ?? ''), $trackUrl);
         } else {
-            $subject = 'Status Update: ' . $controlNumber . ' is now ' . $status . ' - BTA OSG';
+            $subject = 'Status Update: ' . $controlNumber . ' is now ' . $status . ' - BTA OPSEC';
             $html = '
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
             <div style="background-color: #0f2a4a; padding: 20px; color: #ffffff; text-align: center;">
                 <h2 style="margin: 0; font-size: 1.25rem;">Bangsamoro Transition Authority</h2>
-                <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Secretary-General</p>
+                <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Parliament Secretary (OPSEC)</p>
             </div>
             <div style="padding: 24px; border: 1px solid #cbd5e1; background-color: #ffffff;">
                 <h3 style="color: #0f2a4a; margin-top: 0;">Document Status Update</h3>
@@ -112,7 +112,7 @@ try {
                     </a>
                 </p>
                 <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
-                <p style="font-size: 0.8125rem; color: #94a3b8;">This is an automated notification from the BTA OSG Public Document Portal.</p>
+                <p style="font-size: 0.8125rem; color: #94a3b8;">This is an automated notification from the BTA OPSEC Public Document Portal.</p>
             </div>
         </div>';
         }

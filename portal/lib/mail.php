@@ -51,7 +51,7 @@ function send_brevo_mail(string $toEmail, string $toName, string $subject, strin
             'error' => 'Brevo sender identity is not configured. Set BREVO_SENDER_EMAIL in portal/config/config.php'
         ];
     }
-    $senderName = defined('BREVO_SENDER_NAME') && !empty(BREVO_SENDER_NAME) ? BREVO_SENDER_NAME : 'BTA OSG Records Section';
+    $senderName = defined('BREVO_SENDER_NAME') && !empty(BREVO_SENDER_NAME) ? BREVO_SENDER_NAME : 'BTA OPSEC Records Section';
 
     $payload = [
         'sender' => [

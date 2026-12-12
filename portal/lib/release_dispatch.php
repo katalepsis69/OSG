@@ -71,7 +71,7 @@ function osg_dispatch_release_deliveries(PDO $pdo, ?int $documentId = null, ?cal
         $html = '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">'
             . '<div style="background-color: #0f2a4a; padding: 20px; color: #ffffff; text-align: center;">'
             . '<h2 style="margin: 0; font-size: 1.25rem;">Bangsamoro Transition Authority</h2>'
-            . '<p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Secretary-General</p>'
+            . '<p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Parliament Secretary (OPSEC)</p>'
             . '</div>'
             . '<div style="padding: 24px; border: 1px solid #cbd5e1; background-color: #ffffff;">'
             . '<h3 style="color: #0f2a4a; margin-top: 0;">Official Document Copy Ready</h3>'
@@ -108,7 +108,7 @@ function osg_build_prohibited_notice_email(string $name, string $controlNumber, 
     return '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">'
         . '<div style="background-color: #0f2a4a; padding: 20px; color: #ffffff; text-align: center;">'
         . '<h2 style="margin: 0; font-size: 1.25rem;">Bangsamoro Transition Authority</h2>'
-        . '<p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Secretary-General</p>'
+        . '<p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Parliament Secretary (OPSEC)</p>'
         . '</div>'
         . '<div style="padding: 24px; border: 1px solid #cbd5e1; background-color: #ffffff;">'
         . '<h3 style="color: #b91c1c; margin-top: 0;">Notice: Restricted / Prohibited Document</h3>'
@@ -118,7 +118,7 @@ function osg_build_prohibited_notice_email(string $name, string $controlNumber, 
         . '<p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: bold; color: #b91c1c;">RESTRICTION NOTICE</p>'
         . '<p style="margin: 0; color: #1e293b;">' . $safeNotice . '</p>'
         . '</div>'
-        . '<p>No digital copy can be issued for restricted or prohibited records. If you believe this request requires official review, please contact the Office of the Secretary-General Records Section.</p>'
+        . '<p>No digital copy can be issued for restricted or prohibited records. If you believe this request requires official review, please contact the OPSEC Records Section.</p>'
         . '<p style="margin: 24px 0; text-align: center;">'
         . '<a href="' . htmlspecialchars($trackUrl, ENT_QUOTES, 'UTF-8') . '" style="display: inline-block; background-color: #0f2a4a; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 4px; font-weight: bold;">View Document Status</a>'
         . '</p>'
@@ -167,7 +167,7 @@ function osg_dispatch_prohibited_notice(PDO $pdo, int $documentId, ?callable $ma
     $trackBase = defined('PORTAL_BASE_URL') ? rtrim(PORTAL_BASE_URL, '/') : 'https://portal.bta-osg.gov.ph';
     $controlNumber = (string)$row['control_number'];
     $trackUrl = $trackBase . '/track.php?cn=' . urlencode($controlNumber);
-    $subject = 'Restricted Document Notice: ' . $controlNumber . ' - BTA OSG';
+    $subject = 'Restricted Document Notice: ' . $controlNumber . ' - BTA OPSEC';
     $html = osg_build_prohibited_notice_email(
         (string)$row['full_name'],
         $controlNumber,

@@ -147,13 +147,13 @@ function render_tracking_receipt(array $document, array $milestones): string {
     $isRestricted = ((int)($document['is_restricted'] ?? 0) === 1);
     $progress = osg_public_progress_steps((string)$document['public_status'], $isRestricted);
     $custodyText = match ($statusKey) {
-        'received' => 'Office of the Secretary-General &bull; Records Section',
+        'received' => 'Office of the Parliament Secretary (OPSEC) &bull; Records Section',
         'under-review' => 'Records Section &bull; Under Evaluation',
         'for-processing' => 'Assigned Action Section &bull; In Queue',
-        'approved' => 'Office of the Secretary-General &bull; Endorsement Complete',
-        'ready-for-release' => 'Office of the Secretary-General &bull; Ready for Digital Release',
+        'approved' => 'Office of the Parliament Secretary (OPSEC) &bull; Approved by Secretary-General',
+        'ready-for-release' => 'Office of the Parliament Secretary (OPSEC) &bull; Ready for Digital Release',
         'rejected' => 'Closed &bull; Records Section',
-        default => 'BTA OSG Records Section'
+        default => 'BTA OPSEC Records Section'
     };
     $cnEsc = htmlspecialchars((string)$document['control_number'], ENT_QUOTES, 'UTF-8');
 
@@ -228,7 +228,7 @@ function render_tracking_receipt(array $document, array $milestones): string {
         <div class="portal-alert portal-alert-danger" role="alert">
             <span class="portal-alert-title">Restricted / Prohibited Document:</span>
             <?= htmlspecialchars(osg_public_restricted_notice((string)($document['public_notice'] ?? '')), ENT_QUOTES, 'UTF-8') ?>
-            Please contact the Office of the Secretary-General Records Section for official guidance.
+            Please contact the OPSEC Records Section for official guidance.
         </div>
         <?php elseif ($statusKey === 'rejected'): ?>
         <div class="portal-alert portal-alert-danger" role="alert">
@@ -281,7 +281,7 @@ function render_tracking_receipt(array $document, array $milestones): string {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Track Document - OSG Portal Public Tracking</title>
+    <title>Track Document - OPSEC Portal Public Tracking</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <link rel="stylesheet" href="css/portal.css?v=<?= filemtime(__DIR__ . '/css/portal.css') ?>">
 </head>
@@ -293,7 +293,7 @@ function render_tracking_receipt(array $document, array $milestones): string {
             <div class="portal-brand">
                 <span class="portal-brand-sub">Republic of the Philippines &bull; Bangsamoro Autonomous Region in Muslim Mindanao</span>
                 <span class="portal-brand-title">Bangsamoro Transition Authority</span>
-                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSG Portal Public Tracking</span>
+                <span class="portal-brand-subtitle">Office of the Parliament Secretary (OPSEC) &bull; Public Tracking Portal</span>
             </div>
             <nav class="portal-nav" aria-label="Public Portal Navigation">
                 <a href="index.php" class="portal-nav-link <?= ($activePage === 'index') ? 'active' : '' ?>"<?= ($activePage === 'index') ? ' aria-current="page"' : '' ?>>Submit Document</a>
@@ -398,7 +398,7 @@ function render_tracking_receipt(array $document, array $milestones): string {
             </div>
             <div class="portal-info-item">
                 <span class="portal-info-label"><span class="portal-status-dot portal-status-approved" aria-hidden="true"></span>Approved:</span>
-                Executive endorsement or sign-off by the Office of the Secretary-General.
+                Executive endorsement or sign-off by the Secretary-General.
             </div>
             <div class="portal-info-item">
                 <span class="portal-info-label"><span class="portal-status-dot portal-status-ready-for-release" aria-hidden="true"></span>Ready for Release:</span>
@@ -421,7 +421,7 @@ function render_tracking_receipt(array $document, array $milestones): string {
                 (Excluding official holidays)
             </div>
             <p class="portal-sidebar-text">
-                For inquiries regarding tracking, routing verification, or document status, visit the OSG Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
+                For inquiries regarding tracking, routing verification, or document status, visit the OPSEC Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
             </p>
         </div>
     </aside>
@@ -431,7 +431,7 @@ function render_tracking_receipt(array $document, array $milestones): string {
     <footer class="portal-footer">
         <div class="portal-footer-container">
             <div class="portal-footer-office">
-                <strong>Records Section &bull; Office of the Secretary-General</strong><br>
+                <strong>Records Section &bull; Office of the Parliament Secretary (OPSEC)</strong><br>
                 Bangsamoro Transition Authority Parliament Building, Bangsamoro Government Center, Cotabato City<br>
                 Office Hours: Monday to Friday, 8:00 AM to 5:00 PM PST
             </div>

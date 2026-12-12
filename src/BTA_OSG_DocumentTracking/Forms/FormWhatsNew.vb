@@ -416,6 +416,7 @@ Namespace BTA_OSG
             "",
             "#### Improvements",
             "- Public tracking page shows a five-stage progress bar across Received, Under Review, Approved, For Processing, and Ready for Release.",
+            "- Standardized office naming across desktop packaging, portal pages, email templates, privacy consent, and README to Office of the Parliament Secretary (OPSEC), while keeping Secretary-General for the executive personnel role.",
             "- Release link page lets verified requesters print or download approved PDFs within a 15-minute window after opening the one-use email link, and renders branded error pages when a link has expired or already been used.",
             "- Preview and PDF launch buttons in Document Details and Search and Storage enforce the same staff soft-copy permission checks, and reject portal addresses that do not use a valid web link.",
             "- Updated User Manual, Administrator Manual, Setup Guide, and Office Flow guides to match the five active roles, Document Details directives, and hosted portal steps.",

@@ -169,16 +169,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Dispatch verification email
             // The OTP lives in the email body only: subject lines propagate into mail
             // provider logs, desktop search indexes, and notification previews.
-            $subject = 'Verify your email to complete your BTA OSG document registration';
+            $subject = 'Verify your email to complete your BTA OPSEC document registration';
             $html = '
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
                 <div style="background-color: #0f2a4a; padding: 20px; color: #ffffff; text-align: center;">
                     <h2 style="margin: 0; font-size: 1.25rem;">Bangsamoro Transition Authority</h2>
-                    <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Secretary-General</p>
+                    <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Parliament Secretary (OPSEC)</p>
                 </div>
                 <div style="padding: 24px; border: 1px solid #cbd5e1; background-color: #ffffff;">
                     <p>Dear <strong>' . htmlspecialchars($formData['full_name'], ENT_QUOTES, 'UTF-8') . '</strong>,</p>
-                    <p>Thank you for registering your document with the BTA OSG. To complete your registration and receive your official control number, please verify your email address using the one-time code below:</p>
+                    <p>Thank you for registering your document with the Office of the Parliament Secretary (OPSEC). To complete your registration and receive your official control number, please verify your email address using the one-time code below:</p>
                     <div style="margin: 24px 0; text-align: center;">
                         <span style="display: inline-block; font-family: monospace; font-size: 2rem; font-weight: bold; letter-spacing: 0.5rem; background-color: #f1f5f9; padding: 12px 24px; border: 1px solid #cbd5e1; border-radius: 6px; color: #0f2a4a;">
                             ' . htmlspecialchars($otpCode, ENT_QUOTES, 'UTF-8') . '
@@ -236,7 +236,7 @@ $activePage = 'index';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Submit Document - OSG Portal Public Intake</title>
+    <title>Submit Document - OPSEC Portal Public Intake</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <link rel="stylesheet" href="css/portal.css?v=<?= filemtime(__DIR__ . '/css/portal.css') ?>">
 </head>
@@ -248,7 +248,7 @@ $activePage = 'index';
             <div class="portal-brand">
                 <span class="portal-brand-sub">Republic of the Philippines &bull; Bangsamoro Autonomous Region in Muslim Mindanao</span>
                 <span class="portal-brand-title">Bangsamoro Transition Authority</span>
-                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSG Portal Public Intake</span>
+                <span class="portal-brand-subtitle">Office of the Parliament Secretary (OPSEC) &bull; Public Intake Portal</span>
             </div>
             <nav class="portal-nav" aria-label="Public Portal Navigation">
                 <a href="index.php" class="portal-nav-link <?= ($activePage === 'index') ? 'active' : '' ?>"<?= ($activePage === 'index') ? ' aria-current="page"' : '' ?>>Submit Document</a>
@@ -283,7 +283,7 @@ $activePage = 'index';
                     <div class="portal-card-header">
                         <h1 class="portal-card-title">Public Document Registration</h1>
                         <p class="portal-card-subtitle">
-                            Register external correspondence, legislative measures, or official requests for chain-of-custody tracking by the BTA OSG Records Section.
+                            Register external correspondence, legislative measures, or official requests for chain-of-custody tracking by the BTA OPSEC Records Section.
                         </p>
                     </div>
 
@@ -470,7 +470,7 @@ $activePage = 'index';
                             <input type="checkbox" id="privacy_consent" name="privacy_consent" value="1"
                                    <?= $formData['consent'] === '1' ? 'checked' : '' ?> required>
                             <label for="privacy_consent" class="portal-checkbox-label">
-                                <strong>Data Privacy Consent (RA 10173):</strong> I consent to the collection and processing of my contact information and document details solely for the purposes of public document tracking, verification, and status monitoring by the Bangsamoro Transition Authority - Office of the Secretary-General in compliance with the Data Privacy Act of 2012.
+                                <strong>Data Privacy Consent (RA 10173):</strong> I consent to the collection and processing of my contact information and document details solely for the purposes of public document tracking, verification, and status monitoring by the Bangsamoro Transition Authority - Office of the Parliament Secretary (OPSEC) in compliance with the Data Privacy Act of 2012.
                             </label>
                             <?= osg_field_error($fieldErrors, 'privacy_consent') ?>
                         </div>
@@ -526,7 +526,7 @@ $activePage = 'index';
                 (Excluding official holidays)
             </div>
             <p class="portal-sidebar-text">
-                For inquiries regarding tracking, routing verification, or document status, visit the OSG Records Section window during operating hours or contact the desk using the directory posted at the Parliament Building.
+                For inquiries regarding tracking, routing verification, or document status, visit the OPSEC Records Section window during operating hours or contact the desk using the directory posted at the Parliament Building.
             </p>
         </div>
     </aside>
@@ -536,7 +536,7 @@ $activePage = 'index';
     <footer class="portal-footer">
         <div class="portal-footer-container">
             <div class="portal-footer-office">
-                <strong>Records Section &bull; Office of the Secretary-General</strong><br>
+                <strong>Records Section &bull; Office of the Parliament Secretary (OPSEC)</strong><br>
                 Bangsamoro Transition Authority Parliament Building, Bangsamoro Government Center, Cotabato City<br>
                 Office Hours: Monday to Friday, 8:00 AM to 5:00 PM PST
             </div>

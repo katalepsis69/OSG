@@ -16,9 +16,9 @@
     <FileVersion>1.0.1.0</FileVersion>
     <InformationalVersion>1.0.1+2026-12-12T05:57:56Z</InformationalVersion>
     <Company>Bangsamoro Transition Authority</Company>
-    <Product>BTA OSG Document Tracking &amp; Monitoring System</Product>
+    <Product>BTA OPSEC Document Tracking &amp; Monitoring System</Product>
     <Description>Parliamentary Document Status Tracking and Monitoring System</Description>
-    <Copyright>Copyright © 2026 Bangsamoro Transition Authority - Office of the Secretary-General</Copyright>
+    <Copyright>Copyright © 2026 Bangsamoro Transition Authority - Office of the Parliament Secretary (OPSEC)</Copyright>
   </PropertyGroup>
 
   <!-- Release publish ships one self-contained exe. Native SqlClient libraries are

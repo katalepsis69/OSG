@@ -30,11 +30,11 @@ Namespace BTA_OSG
             ' 1. Check if already responding
             Dim isRunning = Await CheckServerRespondingAsync(baseUrl).ConfigureAwait(False)
             If isRunning Then
-                statusCallback?.Invoke($"OSGPortal: Active ({baseUrl})")
+                statusCallback?.Invoke($"OPSEC Portal: Active ({baseUrl})")
                 Return True
             End If
 
-            statusCallback?.Invoke("OSGPortal: Auto-starting local service...")
+            statusCallback?.Invoke("OPSEC Portal: Auto-starting local service...")
             EnsureMySqlRunning()
             Dim started = StartHeadlessServer()
             If started Then
@@ -42,22 +42,22 @@ Namespace BTA_OSG
                     Await Task.Delay(500).ConfigureAwait(False)
                     isRunning = Await CheckServerRespondingAsync(baseUrl).ConfigureAwait(False)
                     If isRunning Then
-                        statusCallback?.Invoke($"OSGPortal: Active ({baseUrl})")
+                        statusCallback?.Invoke($"OPSEC Portal: Active ({baseUrl})")
                         Return True
                     End If
                 Next
             End If
 
-            statusCallback?.Invoke("OSGPortal: Standby (Offline)")
+            statusCallback?.Invoke("OPSEC Portal: Standby (Offline)")
             Return False
         End Function
 
         ''' <summary>
-        ''' Ensures the OSGPortal server is running (starting it headlessly if needed),
+        ''' Ensures the OPSEC Portal server is running (starting it headlessly if needed),
         ''' then opens the portal URL in the default web browser.
         ''' </summary>
         Public Shared Async Function EnsureRunningAndOpenAsync(Optional statusCallback As Action(Of String) = Nothing) As Task(Of Boolean)
-            statusCallback?.Invoke("OSGPortal: Checking server status...")
+            statusCallback?.Invoke("OPSEC Portal: Checking server status...")
             Dim isRunning = Await EnsureRunningAsync(statusCallback).ConfigureAwait(False)
 
             ' Open in user's default browser
@@ -68,7 +68,7 @@ Namespace BTA_OSG
                 })
                 Return True
             Catch ex As Exception
-                statusCallback?.Invoke("OSGPortal: Failed to open browser: " & ex.Message)
+                statusCallback?.Invoke("OPSEC Portal: Failed to open browser: " & ex.Message)
                 Return False
             End Try
         End Function
@@ -116,7 +116,7 @@ Namespace BTA_OSG
             env.Remove("PORTAL_BASE_URL")
             env("BREVO_API_KEY") = ResolveSecretValue(If(settings IsNot Nothing, settings.BrevoApiKey, ""), "BREVO_API_KEY", secrets, "")
             env("BREVO_SENDER_EMAIL") = ResolveSecretValue(If(settings IsNot Nothing, settings.BrevoSenderEmail, ""), "BREVO_SENDER_EMAIL", secrets, "")
-            env("BREVO_SENDER_NAME") = ResolveSecretValue(If(settings IsNot Nothing, settings.BrevoSenderName, ""), "BREVO_SENDER_NAME", secrets, "BTA OSG Records Section")
+            env("BREVO_SENDER_NAME") = ResolveSecretValue(If(settings IsNot Nothing, settings.BrevoSenderName, ""), "BREVO_SENDER_NAME", secrets, "BTA OPSEC Records Section")
         End Sub
 
         Private Shared Function ResolveSecretValue(settingValue As String, secretKey As String, secrets As IDictionary(Of String, String), fallback As String) As String
@@ -177,7 +177,7 @@ Namespace BTA_OSG
                     {"BRIDGE_SECRET_KEY", ResolveSecretValue(settings.BridgeKey, "BRIDGE_SECRET_KEY", existing, "")},
                     {"BREVO_API_KEY", ResolveSecretValue(settings.BrevoApiKey, "BREVO_API_KEY", existing, "")},
                     {"BREVO_SENDER_EMAIL", ResolveSecretValue(settings.BrevoSenderEmail, "BREVO_SENDER_EMAIL", existing, "")},
-                    {"BREVO_SENDER_NAME", ResolveSecretValue(settings.BrevoSenderName, "BREVO_SENDER_NAME", existing, "BTA OSG Records Section")}
+                    {"BREVO_SENDER_NAME", ResolveSecretValue(settings.BrevoSenderName, "BREVO_SENDER_NAME", existing, "BTA OPSEC Records Section")}
                 }
 
                 Dim lines As New List(Of String)()

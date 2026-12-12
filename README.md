@@ -1,6 +1,6 @@
-# BTA OSG Document Tracking & Monitoring System
+# BTA OPSEC Document Tracking & Monitoring System
 
-Parliamentary document tracking, routing, archival, and public intake system for the Office of the Secretary-General (OSG), Bangsamoro Transition Authority Parliament.
+Parliamentary document tracking, routing, archival, and public intake system for the Office of the Parliament Secretary (OPSEC), Bangsamoro Transition Authority Parliament.
 
 ## Overview
 
@@ -8,7 +8,7 @@ The system coordinates internal document handling across office desks alongside 
 
 ### Desktop Application (Windows)
 
-- **RFID Badge Sign-In:** Authenticates staff with USB RFID smart card badges and enforces role-based access across five desks: Secretary-General, Records Section, Secretariat, Legislative Section, and Finance Section.
+- **RFID Badge Sign-In:** Authenticates staff with USB RFID smart card badges and enforces role-based access across the Secretary-General executive desk and four operational sections (Records Section, Secretariat, Legislative Section, and Finance Section) within OPSEC.
 - **Document Registry & Coding:** Registers Regular Communication, Legislative, and Finance records with automatic sequential document codes, attached soft copies, and section assignment.
 - **Validation & Restrictions:** Allows desk staff to validate and verify submissions before executive review and flag confidential or prohibited documents so restricted records cannot be uploaded or released to external requesters.
 - **Routing, Directives & Executive Decisions:** Tracks inter-office custody handoffs, target deadlines, Secretary-General directives, revisions, approvals, rejections, and section approval notifications.

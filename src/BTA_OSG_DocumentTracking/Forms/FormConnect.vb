@@ -505,7 +505,7 @@ Namespace BTA_OSG
             tbl.SetColumnSpan(txtBrevoSenderEmail, 3)
             r += 1
 
-            txtBrevoSenderName = NewInput("BTA OSG Records Section", 20)
+            txtBrevoSenderName = NewInput("BTA OPSEC Records Section", 20)
             tbl.Controls.Add(FieldLabel("Portal sender name:", CivicCalmTheme.FontFieldLabel, CivicCalmTheme.ColorInk), 0, r)
             tbl.Controls.Add(txtBrevoSenderName, 1, r)
             tbl.SetColumnSpan(txtBrevoSenderName, 3)
@@ -574,7 +574,7 @@ Namespace BTA_OSG
             Dim localSecrets = PortalServerManager.LoadLocalSecrets()
             txtBrevoApiKey.Text = ResolveFieldOrSecret(s.PortalSettings.BrevoApiKey, "BREVO_API_KEY", localSecrets, "")
             txtBrevoSenderEmail.Text = ResolveFieldOrSecret(s.PortalSettings.BrevoSenderEmail, "BREVO_SENDER_EMAIL", localSecrets, "")
-            txtBrevoSenderName.Text = ResolveFieldOrSecret(s.PortalSettings.BrevoSenderName, "BREVO_SENDER_NAME", localSecrets, "BTA OSG Records Section")
+            txtBrevoSenderName.Text = ResolveFieldOrSecret(s.PortalSettings.BrevoSenderName, "BREVO_SENDER_NAME", localSecrets, "BTA OPSEC Records Section")
             UpdatePortalEmailFieldState()
 
             If Not s.IsConfigured Then
@@ -882,7 +882,7 @@ Namespace BTA_OSG
             s.PortalSettings.BrevoApiKey = If(txtBrevoApiKey IsNot Nothing, txtBrevoApiKey.Text.Trim(), "")
             s.PortalSettings.BrevoSenderEmail = If(txtBrevoSenderEmail IsNot Nothing, txtBrevoSenderEmail.Text.Trim(), "")
             Dim senderName = If(txtBrevoSenderName IsNot Nothing, txtBrevoSenderName.Text.Trim(), "")
-            s.PortalSettings.BrevoSenderName = If(senderName.Length > 0, senderName, "BTA OSG Records Section")
+            s.PortalSettings.BrevoSenderName = If(senderName.Length > 0, senderName, "BTA OPSEC Records Section")
             If portalEnabled Then
                 If String.IsNullOrWhiteSpace(s.PortalSettings.BaseUrl) OrElse
                    s.PortalSettings.BaseUrl.Equals("https://portal.bta-osg.gov.ph", StringComparison.OrdinalIgnoreCase) Then

@@ -1,5 +1,5 @@
 <?php
-// BTA OSG External Intake Portal: Configuration Template
+// BTA OPSEC External Intake Portal: Configuration Template
 // Copy this file to config.php and set your local environment secrets.
 // NEVER commit your live config.php with production credentials to Git.
 
@@ -15,7 +15,7 @@ define('DB_CHARSET', 'utf8mb4');
 // Free tier allows up to 300 emails/day.
 define('BREVO_API_KEY', getenv('BREVO_API_KEY') ?: '');
 define('BREVO_SENDER_EMAIL', 'records@bta-osg.gov.ph');
-define('BREVO_SENDER_NAME', 'BTA OSG Records Section');
+define('BREVO_SENDER_NAME', 'BTA OPSEC Records Section');
 
 // Authenticated Bridge API Key (shared secret between VPS and Internal Desktop)
 // Verified via hash_equals against the X-Bridge-Key HTTP header.
@@ -30,7 +30,7 @@ define('ALLOW_DEV_OTP_DISPLAY', false);
 
 // Public Portal Settings
 define('PORTAL_BASE_URL', getenv('PORTAL_BASE_URL') ?: 'http://localhost:8085');
-define('ORGANIZATION_NAME', 'Bangsamoro Transition Authority - Office of the Secretary-General');
+define('ORGANIZATION_NAME', 'Bangsamoro Transition Authority - Office of the Parliament Secretary (OPSEC)');
 
 // Private release delivery. Files are stored outside the web root under storage/releases.
 // Each emailed link is random, hashed in the database, and expires after this many hours.

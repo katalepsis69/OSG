@@ -80,12 +80,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['action']) && $_POST[
                 $newOtp = (string)random_int(100000, 999999);
                 $newHash = password_hash($newOtp, PASSWORD_DEFAULT);
 
-                $subject = 'Your new BTA OSG verification code';
+                $subject = 'Your new BTA OPSEC verification code';
                 $html = '
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
                     <div style="background-color: #0f2a4a; padding: 20px; color: #ffffff; text-align: center;">
                         <h2 style="margin: 0; font-size: 1.25rem;">Bangsamoro Transition Authority</h2>
-                        <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Secretary-General</p>
+                        <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Parliament Secretary (OPSEC)</p>
                     </div>
                     <div style="padding: 24px; border: 1px solid #cbd5e1; background-color: #ffffff;">
                         <p>Dear <strong>' . htmlspecialchars($submission['full_name'], ENT_QUOTES, 'UTF-8') . '</strong>,</p>
@@ -295,17 +295,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!isset($_POST['action']) || $_POST
                     ? rtrim(PORTAL_BASE_URL, '/') . '/track.php?cn=' . urlencode($controlNumber)
                     : 'https://portal.bta-osg.gov.ph/track.php?cn=' . urlencode($controlNumber);
 
-                $confSubject = 'Official Receipt: ' . $controlNumber . ' - BTA OSG Document Registration';
+                $confSubject = 'Official Receipt: ' . $controlNumber . ' - BTA OPSEC Document Registration';
                 $confHtml = '
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
                     <div style="background-color: #0f2a4a; padding: 24px; color: #ffffff; text-align: center;">
                         <h2 style="margin: 0; font-size: 1.25rem;">Bangsamoro Transition Authority</h2>
-                        <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Secretary-General</p>
+                        <p style="margin: 4px 0 0 0; font-size: 0.875rem; color: #cbd5e1;">Office of the Parliament Secretary (OPSEC)</p>
                     </div>
                     <div style="padding: 24px; border: 1px solid #cbd5e1; background-color: #ffffff;">
                         <h3 style="color: #0f2a4a; margin-top: 0;">Official Registration Receipt</h3>
                         <p>Dear <strong>' . htmlspecialchars($submission['full_name'], ENT_QUOTES, 'UTF-8') . '</strong>,</p>
-                        <p>Your document registration has been verified and recorded in the BTA OSG Intake Registry. Your official external control number is:</p>
+                        <p>Your document registration has been verified and recorded in the BTA OPSEC Intake Registry. Your official external control number is:</p>
                         <div style="margin: 20px 0; text-align: center;">
                             <span style="display: inline-block; font-family: monospace; font-size: 1.5rem; font-weight: bold; background-color: #f1f5f9; padding: 12px 20px; border: 2px solid #0f2a4a; border-radius: 6px; color: #0f2a4a;">
                                 ' . htmlspecialchars($controlNumber, ENT_QUOTES, 'UTF-8') . '
@@ -335,7 +335,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!isset($_POST['action']) || $_POST
                                 Track Document Online
                             </a>
                         </p>
-                        <p style="font-size: 0.8125rem; color: #64748b;">Please preserve your Control Number for all future inquiries with the BTA OSG Records Section.</p>
+                        <p style="font-size: 0.8125rem; color: #64748b;">Please preserve your Control Number for all future inquiries with the BTA OPSEC Records Section.</p>
                     </div>
                 </div>';
 
@@ -435,7 +435,7 @@ function format_pst_time(string $utcTimeStr): string {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify Submission - OSG Portal Public Intake</title>
+    <title>Verify Submission - OPSEC Portal Public Intake</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <link rel="stylesheet" href="css/portal.css?v=<?= filemtime(__DIR__ . '/css/portal.css') ?>">
 </head>
@@ -447,7 +447,7 @@ function format_pst_time(string $utcTimeStr): string {
             <div class="portal-brand">
                 <span class="portal-brand-sub">Republic of the Philippines &bull; Bangsamoro Autonomous Region in Muslim Mindanao</span>
                 <span class="portal-brand-title">Bangsamoro Transition Authority</span>
-                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; OSG Portal Public Intake</span>
+                <span class="portal-brand-subtitle">Office of the Parliament Secretary (OPSEC) &bull; Public Intake Portal</span>
             </div>
             <nav class="portal-nav" aria-label="Public Portal Navigation">
                 <a href="index.php" class="portal-nav-link <?= ($activePage === 'index') ? 'active' : '' ?>"<?= ($activePage === 'index') ? ' aria-current="page"' : '' ?>>Submit Document</a>
@@ -483,7 +483,7 @@ function format_pst_time(string $utcTimeStr): string {
 
                         <div style="border-bottom: 2px solid var(--color-primary); padding-bottom: 1rem; margin-bottom: 1.5rem;">
                             <span style="font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-accent); font-weight: 700;">
-                                Bangsamoro Transition Authority &bull; Office of the Secretary-General
+                                Bangsamoro Transition Authority &bull; Office of the Parliament Secretary (OPSEC)
                             </span>
                             <h1 style="color: var(--color-primary); font-size: 1.5rem; margin-top: 0.25rem;">
                                 Official Submission Receipt
@@ -739,7 +739,7 @@ function format_pst_time(string $utcTimeStr): string {
                     (Excluding official holidays)
                 </div>
                 <p class="portal-sidebar-text">
-                    For inquiries regarding tracking, routing verification, or document status, visit the OSG Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
+                    For inquiries regarding tracking, routing verification, or document status, visit the OPSEC Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
                 </p>
             </div>
         <?php else: ?>
@@ -778,7 +778,7 @@ function format_pst_time(string $utcTimeStr): string {
                     (Excluding official holidays)
                 </div>
                 <p class="portal-sidebar-text">
-                    For assistance with verification codes or tracking, visit the OSG Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
+                    For assistance with verification codes or tracking, visit the OPSEC Records Section window during operating hours or refer to the official directory posted at the Parliament Building.
                 </p>
             </div>
         <?php endif; ?>
@@ -789,7 +789,7 @@ function format_pst_time(string $utcTimeStr): string {
     <footer class="portal-footer">
         <div class="portal-footer-container">
             <div class="portal-footer-office">
-                <strong>Records Section &bull; Office of the Secretary-General</strong><br>
+                <strong>Records Section &bull; Office of the Parliament Secretary (OPSEC)</strong><br>
                 Bangsamoro Transition Authority Parliament Building, Bangsamoro Government Center, Cotabato City<br>
                 Office Hours: Monday to Friday, 8:00 AM to 5:00 PM PST
             </div>

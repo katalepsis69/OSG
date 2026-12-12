@@ -18,18 +18,18 @@ function osg_render_release_error(int $statusCode, string $heading, string $mess
     $hEsc = htmlspecialchars($heading, ENT_QUOTES, 'UTF-8');
     $mEsc = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">'
-        . '<title>' . $hEsc . ' - BTA OSG Portal</title>'
+        . '<title>' . $hEsc . ' - BTA OPSEC Portal</title>'
         . '<link rel="icon" type="image/x-icon" href="favicon.ico">'
         . '<link rel="stylesheet" href="css/portal.css?v=' . $cssVersion . '"></head><body>'
         . '<header class="portal-header"><div class="portal-header-container">'
         . '<img class="portal-brand-seal" src="assets/bta_logo.png" alt="Bangsamoro Parliament Official Seal" width="56" height="56">'
         . '<div class="portal-brand"><span class="portal-brand-sub">Republic of the Philippines &bull; Bangsamoro Autonomous Region in Muslim Mindanao</span>'
         . '<span class="portal-brand-title">Bangsamoro Transition Authority</span>'
-        . '<span class="portal-brand-subtitle">Office of the Secretary-General &bull; Official Digital Document Release</span></div>'
+        . '<span class="portal-brand-subtitle">Office of the Parliament Secretary (OPSEC) &bull; Official Digital Document Release</span></div>'
         . '</div></header><main class="portal-main"><div class="portal-layout-wrapper"><div class="portal-layout-main" style="max-width: 720px; margin: 0 auto; width: 100%;">'
         . '<section class="portal-card"><div class="portal-card-header"><h1 class="portal-card-title">' . $hEsc . '</h1></div>'
         . '<div class="portal-alert portal-alert-warning" role="alert"><div class="portal-alert-title">Unable to Open Official Copy</div><div>' . $mEsc . '</div></div>'
-        . '<p style="margin-top: 1rem; color: var(--color-text-muted);">If your 48-hour link expired or was already used, contact the Office of the Secretary-General Records Section with your Control Number to request a reissue.</p>'
+        . '<p style="margin-top: 1rem; color: var(--color-text-muted);">If your 48-hour link expired or was already used, contact the OPSEC Records Section with your Control Number to request a reissue.</p>'
         . '<div class="portal-release-actions"><a class="portal-btn portal-btn-primary" href="track.php">Track Document Status</a></div>'
         . '</section></div></div></main></body></html>';
     exit;
@@ -212,7 +212,7 @@ $cssVersion = file_exists(__DIR__ . '/css/portal.css') ? (string)filemtime(__DIR
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Official Document Release - BTA OSG Portal</title>
+    <title>Official Document Release - BTA OPSEC Portal</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <link rel="stylesheet" href="css/portal.css?v=<?= $cssVersion ?>">
 </head>
@@ -224,7 +224,7 @@ $cssVersion = file_exists(__DIR__ . '/css/portal.css') ? (string)filemtime(__DIR
             <div class="portal-brand">
                 <span class="portal-brand-sub">Republic of the Philippines &bull; Bangsamoro Autonomous Region in Muslim Mindanao</span>
                 <span class="portal-brand-title">Bangsamoro Transition Authority</span>
-                <span class="portal-brand-subtitle">Office of the Secretary-General &bull; Official Digital Document Release</span>
+                <span class="portal-brand-subtitle">Office of the Parliament Secretary (OPSEC) &bull; Official Digital Document Release</span>
             </div>
         </div>
     </header>

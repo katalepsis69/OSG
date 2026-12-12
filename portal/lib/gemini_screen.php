@@ -6,7 +6,7 @@ declare(strict_types=1);
  */
 function osg_intake_screen_system_prompt(): string
 {
-    return 'You screen public document intake submissions for the Bangsamoro Transition Authority Office of the Secretary-General (OPSEC). '
+    return 'You screen public document intake submissions for the Bangsamoro Transition Authority Office of the Parliament Secretary (OPSEC). '
         . 'Evaluate ALL provided fields together: Category, Subcategory, Organization (if present), Title, and Description. '
         . 'Accept legitimate citizen, agency, organizational, legislative, financial, or communication requests in English, Filipino/Tagalog, Taglish, Visayan/Cebuano, or Bangsamoro regional languages (Maranao, Maguindanaon, Tausug), even when concise or informal. '
         . 'Reject submissions if ANY of the following apply: '
@@ -373,7 +373,7 @@ function osg_clarify_intake_text(
         ];
     }
 
-    $sys = 'You help citizens and agencies clarify their draft document title and request description for the Bangsamoro Transition Authority Office of the Secretary-General (OPSEC). '
+    $sys = 'You help citizens and agencies clarify their draft document title and request description for the Bangsamoro Transition Authority Office of the Parliament Secretary (OPSEC). '
         . 'If the draft contains gibberish, keyboard mash, copied privacy consent boilerplate, profanity, or an off-topic joke/food order, set usable=false and politely explain in message what real details to enter. '
         . 'If the draft expresses a genuine request (in English, Filipino/Tagalog, Taglish, Bisaya, Maranao, Maguindanaon, or Tausug), set usable=true and rewrite title and description in clear, polite, formal administrative English while preserving ONLY facts the user already stated. '
         . 'STRICT RULE: NEVER invent dates, reference numbers, person names, locations, budgets, or claims not written by the user. '

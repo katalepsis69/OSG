@@ -13,6 +13,6 @@ Namespace BTA_OSG
         ' key ships in source.
         Public Property BrevoApiKey As String = ""
         Public Property BrevoSenderEmail As String = ""
-        Public Property BrevoSenderName As String = "BTA OSG Records Section"
+        Public Property BrevoSenderName As String = "BTA OPSEC Records Section"
     End Class
 End Namespace

@@ -247,7 +247,7 @@ $tests = [
         }
     },
     'Description_RejectsCopiedPrivacyConsentText' => static function () use ($validBase): void {
-        $consentCopy = 'I consent to the collection and processing of my contact information and document details solely for the purposes of public document tracking, verification, and status monitoring by the Bangsamoro Transition Authority - Office of the Secretary-General in compliance with the Data Privacy Act of 2012.';
+        $consentCopy = 'I consent to the collection and processing of my contact information and document details solely for the purposes of public document tracking, verification, and status monitoring by the Bangsamoro Transition Authority - Office of the Parliament Secretary (OPSEC) in compliance with the Data Privacy Act of 2012.';
         $res = osg_validate_intake(array_merge($validBase, ['description' => $consentCopy]));
         if (!isset($res['errors']['description'])) {
             throw new RuntimeException('Pasted privacy consent text must be rejected in description.');

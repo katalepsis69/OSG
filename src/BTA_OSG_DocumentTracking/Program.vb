@@ -128,7 +128,7 @@ Namespace BTA_OSG
                 Dim steps As New List(Of String)()
                 Dim exitCode = NetworkPrep.Run(Sub(line) steps.Add(line))
                 Dim summary = If(exitCode = 0, "Network setup finished.", "Network setup finished with problems:")
-                MessageBox.Show(summary & vbCrLf & String.Join(vbCrLf, steps.ToArray()), "BTA OSG : Server Network Setup",
+                MessageBox.Show(summary & vbCrLf & String.Join(vbCrLf, steps.ToArray()), "BTA OPSEC : Server Network Setup",
                                 MessageBoxButtons.OK, If(exitCode = 0, MessageBoxIcon.Information, MessageBoxIcon.Warning))
                 Environment.Exit(exitCode)
             End If
@@ -146,7 +146,7 @@ Namespace BTA_OSG
             Dim createdNew As Boolean
             Using instanceMutex As New System.Threading.Mutex(True, "Global\BTA_OSG_DocumentTracking", createdNew)
                 If Not createdNew Then
-                    MessageBox.Show("BTA OSG Document Tracking is already running on this workstation.", "Already Running",
+                    MessageBox.Show("BTA OPSEC Document Tracking is already running on this workstation.", "Already Running",
                                     MessageBoxButtons.OK, MessageBoxIcon.Information)
                     Return
                 End If
@@ -348,7 +348,7 @@ Namespace BTA_OSG
 
         Private Shared Function RunAutomatedSelfCheck() As Integer
             Console.WriteLine("=========================================================")
-            Console.WriteLine("  BTA OSG DOCUMENT TRACKING : AUTOMATED SELF-CHECK SUITE")
+            Console.WriteLine("  BTA OPSEC DOCUMENT TRACKING : AUTOMATED SELF-CHECK SUITE")
             Console.WriteLine("=========================================================")
             Try
                 ' The self-check is the isolated offline harness: its badge fixtures come

@@ -534,9 +534,15 @@ Namespace BTA_OSG
                     If lblPortalStatus IsNot Nothing Then lblPortalStatus.Text = "OPSEC Portal: Launching..."
                     Await PortalServerManager.EnsureRunningAndOpenAsync(AddressOf SetPortalStatusThreadSafe).ConfigureAwait(True)
                 Else
+                    Dim portalUri As Uri = Nothing
+                    If Not Uri.TryCreate(If(baseUrl, "").Trim(), UriKind.Absolute, portalUri) OrElse
+                       (Not String.Equals(portalUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) AndAlso
+                        Not String.Equals(portalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) Then
+                        Throw New InvalidOperationException("Portal BaseUrl must be a valid http:// or https:// address.")
+                    End If
                     If lblPortalStatus IsNot Nothing Then lblPortalStatus.Text = "OPSEC Portal: Opening..."
                     System.Diagnostics.Process.Start(New System.Diagnostics.ProcessStartInfo With {
-                        .FileName = baseUrl,
+                        .FileName = portalUri.AbsoluteUri,
                         .UseShellExecute = True
                     })
                 End If

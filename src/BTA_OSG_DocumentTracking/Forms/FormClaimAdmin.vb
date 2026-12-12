@@ -146,7 +146,7 @@ Namespace BTA_OSG
                 .Text = "Cl&aim administrator",
                 .Size = New Size(170, 32),
                 .BackColor = CivicCalmTheme.ColorPrimary,
-                .ForeColor = Color.White,
+                .ForeColor = CivicCalmTheme.ColorBadgeText,
                 .FlatStyle = FlatStyle.Flat,
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .Cursor = Cursors.Hand,

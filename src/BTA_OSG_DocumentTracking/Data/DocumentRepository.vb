@@ -19,7 +19,7 @@ Namespace BTA_OSG
             End Get
         End Property
 
-        Private Const DOC_COLS As String = "d.DocumentID, d.DocCode, d.Title, d.DocumentTypeID, ISNULL(dt.TypeName, '') AS DocTypeName, d.OriginOffice, d.DestinationOffice, d.StatusID, d.ReceivedDate, d.CurrentStorageLocationID, d.Remarks, d.IsDeleted, d.FlowDirection, d.AssignedSection, d.TargetDeadlineUTC, d.RevisionPunchlist, d.LastActionTaken, d.ExternalControlNumber, d.GoogleDriveUrl, d.RequesterGender, d.RequesterName, d.RequesterEmail, d.RequesterPhone, d.SubmitterType, d.OrganizationName, d.Subcategory, d.Description"
+        Private Const DOC_COLS As String = "d.DocumentID, d.DocCode, d.Title, d.DocumentTypeID, ISNULL(dt.TypeName, '') AS DocTypeName, d.OriginOffice, d.DestinationOffice, d.StatusID, d.ReceivedDate, d.CurrentStorageLocationID, d.Remarks, d.IsDeleted, d.FlowDirection, d.AssignedSection, d.TargetDeadlineUTC, d.RevisionPunchlist, d.LastActionTaken, d.ExternalControlNumber, d.GoogleDriveUrl, d.RequesterGender, d.RequesterName, d.RequesterEmail, d.RequesterPhone, d.SubmitterType, d.OrganizationName, d.Subcategory, d.Description, ISNULL(d.IsRestricted, 0) AS IsRestricted, d.RestrictionReason, d.VerifiedByUserID, d.VerifiedByName, d.VerifiedAtUTC, d.VerificationNotes"
         Public Function GetById(docId As Integer) As Document
             Using conn = _connectionFactory.CreateConnection()
                 Dim sql = "SELECT " & DOC_COLS & " FROM tbl_Documents d LEFT JOIN dbo.tbl_DocumentTypes dt ON dt.DocumentTypeID = d.DocumentTypeID WHERE d.DocumentID = @id"
@@ -76,61 +76,78 @@ Namespace BTA_OSG
             End Try
         End Function
 
-        Public Sub Update(doc As Document, modifiedBy As Integer?)
-            Using conn = _connectionFactory.CreateConnection()
-                Dim sql = "UPDATE tbl_Documents SET Title = @Title, DocumentTypeID = @DocumentTypeID, StatusID = @StatusID, " &
-                           "OriginOffice = @OriginOffice, DestinationOffice = @DestinationOffice, CurrentStorageLocationID = @CurrentStorageLocationID, " &
-                           "ReceivedDate = @ReceivedDate, Remarks = @Remarks, FlowDirection = @FlowDirection, AssignedSection = @AssignedSection, " &
-                           "TargetDeadlineUTC = @TargetDeadlineUTC, RevisionPunchlist = @RevisionPunchlist, LastActionTaken = @LastActionTaken, " &
-                           "ExternalControlNumber = @ExternalControlNumber, GoogleDriveUrl = @GoogleDriveUrl, RequesterGender = @RequesterGender, " &
-                           "RequesterName = @RequesterName, RequesterEmail = @RequesterEmail, RequesterPhone = @RequesterPhone, SubmitterType = @SubmitterType, OrganizationName = @OrganizationName, Subcategory = @Subcategory, Description = @Description, " &
-                           "ModifiedByUserID=@ModifiedByUserID, ModifiedAtUTC=SYSUTCDATETIME() " &
-                           "WHERE DocumentID = @id"
-                Using cmd = New SqlCommand(sql, conn)
-                    cmd.Parameters.AddWithValue("@Title", doc.Title)
-                    cmd.Parameters.AddWithValue("@DocumentTypeID", doc.DocumentTypeID)
-                    cmd.Parameters.AddWithValue("@StatusID", doc.StatusID)
-                    cmd.Parameters.AddWithValue("@OriginOffice", If(doc.OriginOffice IsNot Nothing, CType(doc.OriginOffice, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@DestinationOffice", If(doc.DestinationOffice IsNot Nothing, CType(doc.DestinationOffice, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@CurrentStorageLocationID", If(doc.CurrentStorageLocationID.HasValue, CType(doc.CurrentStorageLocationID.Value, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@ReceivedDate", If(doc.ReceivedDate.HasValue, CType(doc.ReceivedDate.Value, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@Remarks", If(doc.Remarks IsNot Nothing, CType(doc.Remarks, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@FlowDirection", If(doc.FlowDirection IsNot Nothing, CType(doc.FlowDirection, Object), "INCOMING"))
-                    cmd.Parameters.AddWithValue("@AssignedSection", If(doc.AssignedSection IsNot Nothing, CType(doc.AssignedSection, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@TargetDeadlineUTC", If(doc.TargetDeadlineUTC.HasValue, CType(doc.TargetDeadlineUTC.Value, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@RevisionPunchlist", If(doc.RevisionPunchlist IsNot Nothing, CType(doc.RevisionPunchlist, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@LastActionTaken", If(doc.LastActionTaken IsNot Nothing, CType(doc.LastActionTaken, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@ExternalControlNumber", ExternalControlNumberParam(doc.ExternalControlNumber))
-                    cmd.Parameters.AddWithValue("@GoogleDriveUrl", EmptyToDbNull(doc.GoogleDriveUrl))
-                    cmd.Parameters.AddWithValue("@RequesterGender", EmptyToDbNull(doc.RequesterGender))
-                    cmd.Parameters.AddWithValue("@RequesterName", EmptyToDbNull(doc.RequesterName))
-                    cmd.Parameters.AddWithValue("@RequesterEmail", EmptyToDbNull(doc.RequesterEmail))
-                    cmd.Parameters.AddWithValue("@RequesterPhone", EmptyToDbNull(doc.RequesterPhone))
-                    cmd.Parameters.AddWithValue("@SubmitterType", EmptyToDbNull(doc.SubmitterType))
-                    cmd.Parameters.AddWithValue("@OrganizationName", EmptyToDbNull(doc.OrganizationName))
-                    cmd.Parameters.AddWithValue("@Subcategory", EmptyToDbNull(doc.Subcategory))
-                    cmd.Parameters.AddWithValue("@Description", EmptyToDbNull(doc.Description))
-                    cmd.Parameters.AddWithValue("@ModifiedByUserID", If(modifiedBy.HasValue, CType(modifiedBy.Value, Object), DBNull.Value))
-                    cmd.Parameters.AddWithValue("@id", doc.DocumentID)
-                    cmd.ExecuteNonQuery()
-                End Using
-            End Using
-        End Sub
-
-        Public Sub UpdateStatus(docId As Integer, statusId As Integer, Optional transaction As SqlTransaction = Nothing)
-            Dim sql = "UPDATE tbl_Documents SET StatusID = @statusId, ModifiedAtUTC = SYSUTCDATETIME() WHERE DocumentID = @id"
+        Public Sub Update(doc As Document, modifiedBy As Integer?, Optional transaction As SqlTransaction = Nothing)
+            Dim sql = "UPDATE tbl_Documents SET Title = @Title, DocumentTypeID = @DocumentTypeID, StatusID = @StatusID, " &
+                       "OriginOffice = @OriginOffice, DestinationOffice = @DestinationOffice, CurrentStorageLocationID = @CurrentStorageLocationID, " &
+                       "ReceivedDate = @ReceivedDate, Remarks = @Remarks, FlowDirection = @FlowDirection, AssignedSection = @AssignedSection, " &
+                       "TargetDeadlineUTC = @TargetDeadlineUTC, RevisionPunchlist = @RevisionPunchlist, LastActionTaken = @LastActionTaken, " &
+                       "ExternalControlNumber = @ExternalControlNumber, GoogleDriveUrl = @GoogleDriveUrl, RequesterGender = @RequesterGender, " &
+                       "RequesterName = @RequesterName, RequesterEmail = @RequesterEmail, RequesterPhone = @RequesterPhone, SubmitterType = @SubmitterType, OrganizationName = @OrganizationName, Subcategory = @Subcategory, Description = @Description, " &
+                       "ModifiedByUserID=@ModifiedByUserID, ModifiedAtUTC=SYSUTCDATETIME() " &
+                       "WHERE DocumentID = @id"
+            Dim executeUpdate = Sub(cmd As SqlCommand)
+                                    cmd.Parameters.AddWithValue("@Title", doc.Title)
+                                    cmd.Parameters.AddWithValue("@DocumentTypeID", doc.DocumentTypeID)
+                                    cmd.Parameters.AddWithValue("@StatusID", doc.StatusID)
+                                    cmd.Parameters.AddWithValue("@OriginOffice", If(doc.OriginOffice IsNot Nothing, CType(doc.OriginOffice, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@DestinationOffice", If(doc.DestinationOffice IsNot Nothing, CType(doc.DestinationOffice, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@CurrentStorageLocationID", If(doc.CurrentStorageLocationID.HasValue, CType(doc.CurrentStorageLocationID.Value, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@ReceivedDate", If(doc.ReceivedDate.HasValue, CType(doc.ReceivedDate.Value, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@Remarks", If(doc.Remarks IsNot Nothing, CType(doc.Remarks, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@FlowDirection", If(doc.FlowDirection IsNot Nothing, CType(doc.FlowDirection, Object), "INCOMING"))
+                                    cmd.Parameters.AddWithValue("@AssignedSection", If(doc.AssignedSection IsNot Nothing, CType(doc.AssignedSection, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@TargetDeadlineUTC", If(doc.TargetDeadlineUTC.HasValue, CType(doc.TargetDeadlineUTC.Value, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@RevisionPunchlist", If(doc.RevisionPunchlist IsNot Nothing, CType(doc.RevisionPunchlist, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@LastActionTaken", If(doc.LastActionTaken IsNot Nothing, CType(doc.LastActionTaken, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@ExternalControlNumber", ExternalControlNumberParam(doc.ExternalControlNumber))
+                                    cmd.Parameters.AddWithValue("@GoogleDriveUrl", EmptyToDbNull(doc.GoogleDriveUrl))
+                                    cmd.Parameters.AddWithValue("@RequesterGender", EmptyToDbNull(doc.RequesterGender))
+                                    cmd.Parameters.AddWithValue("@RequesterName", EmptyToDbNull(doc.RequesterName))
+                                    cmd.Parameters.AddWithValue("@RequesterEmail", EmptyToDbNull(doc.RequesterEmail))
+                                    cmd.Parameters.AddWithValue("@RequesterPhone", EmptyToDbNull(doc.RequesterPhone))
+                                    cmd.Parameters.AddWithValue("@SubmitterType", EmptyToDbNull(doc.SubmitterType))
+                                    cmd.Parameters.AddWithValue("@OrganizationName", EmptyToDbNull(doc.OrganizationName))
+                                    cmd.Parameters.AddWithValue("@Subcategory", EmptyToDbNull(doc.Subcategory))
+                                    cmd.Parameters.AddWithValue("@Description", EmptyToDbNull(doc.Description))
+                                    cmd.Parameters.AddWithValue("@ModifiedByUserID", If(modifiedBy.HasValue, CType(modifiedBy.Value, Object), DBNull.Value))
+                                    cmd.Parameters.AddWithValue("@id", doc.DocumentID)
+                                    cmd.ExecuteNonQuery()
+                                End Sub
             If transaction IsNot Nothing Then
                 Using cmd = New SqlCommand(sql, transaction.Connection, transaction)
-                    cmd.Parameters.AddWithValue("@statusId", statusId)
-                    cmd.Parameters.AddWithValue("@id", docId)
-                    cmd.ExecuteNonQuery()
+                    executeUpdate(cmd)
                 End Using
             Else
                 Using conn = _connectionFactory.CreateConnection()
                     Using cmd = New SqlCommand(sql, conn)
-                        cmd.Parameters.AddWithValue("@statusId", statusId)
-                        cmd.Parameters.AddWithValue("@id", docId)
-                        cmd.ExecuteNonQuery()
+                        executeUpdate(cmd)
+                    End Using
+                End Using
+            End If
+        End Sub
+
+        Public Sub UpdateEditableMetadata(docId As Integer, title As String, flowDirection As String, subcategory As String, gDriveUrl As String, remarks As String, modifiedBy As Integer?, Optional transaction As SqlTransaction = Nothing)
+            Dim sql = "UPDATE tbl_Documents SET Title = @Title, FlowDirection = @FlowDirection, Subcategory = @Subcategory, " &
+                      "GoogleDriveUrl = @GoogleDriveUrl, Remarks = @Remarks, ModifiedByUserID = @ModifiedByUserID, ModifiedAtUTC = SYSUTCDATETIME() " &
+                      "WHERE DocumentID = @id"
+            Dim executeMeta = Sub(cmd As SqlCommand)
+                                  cmd.Parameters.AddWithValue("@Title", If(title, "").Trim())
+                                  cmd.Parameters.AddWithValue("@FlowDirection", If(String.IsNullOrWhiteSpace(flowDirection), "INCOMING", flowDirection.Trim().ToUpperInvariant()))
+                                  cmd.Parameters.AddWithValue("@Subcategory", EmptyToDbNull(subcategory))
+                                  cmd.Parameters.AddWithValue("@GoogleDriveUrl", EmptyToDbNull(gDriveUrl))
+                                  cmd.Parameters.AddWithValue("@Remarks", EmptyToDbNull(remarks))
+                                  cmd.Parameters.AddWithValue("@ModifiedByUserID", If(modifiedBy.HasValue AndAlso modifiedBy.Value > 0, CType(modifiedBy.Value, Object), DBNull.Value))
+                                  cmd.Parameters.AddWithValue("@id", docId)
+                                  cmd.ExecuteNonQuery()
+                              End Sub
+            If transaction IsNot Nothing Then
+                Using cmd = New SqlCommand(sql, transaction.Connection, transaction)
+                    executeMeta(cmd)
+                End Using
+            Else
+                Using conn = _connectionFactory.CreateConnection()
+                    Using cmd = New SqlCommand(sql, conn)
+                        executeMeta(cmd)
                     End Using
                 End Using
             End If
@@ -350,9 +367,49 @@ Namespace BTA_OSG
                 .SubmitterType = If(IsDBNull(reader("SubmitterType")), Nothing, Convert.ToString(reader("SubmitterType"))),
                 .OrganizationName = If(IsDBNull(reader("OrganizationName")), Nothing, Convert.ToString(reader("OrganizationName"))),
                 .Subcategory = If(IsDBNull(reader("Subcategory")), Nothing, Convert.ToString(reader("Subcategory"))),
-                .Description = If(IsDBNull(reader("Description")), Nothing, Convert.ToString(reader("Description")))
+                .Description = If(IsDBNull(reader("Description")), Nothing, Convert.ToString(reader("Description"))),
+                .IsRestricted = If(IsDBNull(reader("IsRestricted")), False, Convert.ToBoolean(reader("IsRestricted"))),
+                .RestrictionReason = If(IsDBNull(reader("RestrictionReason")), Nothing, Convert.ToString(reader("RestrictionReason"))),
+                .VerifiedByUserID = If(IsDBNull(reader("VerifiedByUserID")), CType(Nothing, Integer?), Convert.ToInt32(reader("VerifiedByUserID"))),
+                .VerifiedByName = If(IsDBNull(reader("VerifiedByName")), Nothing, Convert.ToString(reader("VerifiedByName"))),
+                .VerifiedAtUTC = If(IsDBNull(reader("VerifiedAtUTC")), CType(Nothing, DateTime?), Convert.ToDateTime(reader("VerifiedAtUTC"))),
+                .VerificationNotes = If(IsDBNull(reader("VerificationNotes")), Nothing, Convert.ToString(reader("VerificationNotes")))
             }
         End Function
+
+        Public Sub UpdateRestriction(docId As Integer, isRestricted As Boolean, restrictionReason As String, modifiedBy As Integer?, Optional transaction As SqlTransaction = Nothing)
+            Dim sql = "UPDATE tbl_Documents SET IsRestricted = @restricted, RestrictionReason = @reason, ModifiedByUserID = @modifiedBy, ModifiedAtUTC = SYSUTCDATETIME() WHERE DocumentID = @id"
+            Dim conn As SqlConnection = If(transaction IsNot Nothing, transaction.Connection, _connectionFactory.CreateConnection())
+            Try
+                Using cmd = New SqlCommand(sql, conn, transaction)
+                    cmd.Parameters.AddWithValue("@restricted", isRestricted)
+                    cmd.Parameters.AddWithValue("@reason", EmptyToDbNull(restrictionReason))
+                    cmd.Parameters.AddWithValue("@modifiedBy", If(modifiedBy.HasValue, CType(modifiedBy.Value, Object), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@id", docId)
+                    cmd.ExecuteNonQuery()
+                End Using
+            Finally
+                If transaction Is Nothing Then conn.Dispose()
+            End Try
+        End Sub
+
+        Public Sub UpdateVerification(docId As Integer, verifiedByUserId As Integer, verifiedByName As String, verificationNotes As String, isRestricted As Boolean, restrictionReason As String, Optional transaction As SqlTransaction = Nothing)
+            Dim sql = "UPDATE tbl_Documents SET VerifiedByUserID = @uid, VerifiedByName = @name, VerifiedAtUTC = SYSUTCDATETIME(), VerificationNotes = @notes, IsRestricted = @restricted, RestrictionReason = @reason, ModifiedByUserID = @uid, ModifiedAtUTC = SYSUTCDATETIME() WHERE DocumentID = @id"
+            Dim conn As SqlConnection = If(transaction IsNot Nothing, transaction.Connection, _connectionFactory.CreateConnection())
+            Try
+                Using cmd = New SqlCommand(sql, conn, transaction)
+                    cmd.Parameters.AddWithValue("@uid", verifiedByUserId)
+                    cmd.Parameters.AddWithValue("@name", EmptyToDbNull(verifiedByName))
+                    cmd.Parameters.AddWithValue("@notes", EmptyToDbNull(verificationNotes))
+                    cmd.Parameters.AddWithValue("@restricted", isRestricted)
+                    cmd.Parameters.AddWithValue("@reason", EmptyToDbNull(restrictionReason))
+                    cmd.Parameters.AddWithValue("@id", docId)
+                    cmd.ExecuteNonQuery()
+                End Using
+            Finally
+                If transaction Is Nothing Then conn.Dispose()
+            End Try
+        End Sub
 
         ' The filtered unique index on ExternalControlNumber excludes only NULL, so an
         ' absent control number must be stored as NULL: an empty string would collide

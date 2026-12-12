@@ -65,6 +65,16 @@ Namespace BTA_OSG
         Private _lastMyDocIds As HashSet(Of Integer)
         Private ReadOnly _ownDocIds As New HashSet(Of Integer)()
 
+        ' Section-level SG approval alerts: in-app banner, nav badge, sound, and Windows tray toast.
+        Friend Shared SuppressAudioAndTrayForTests As Boolean = False
+        Private ReadOnly _notifiedSectionApprovedIds As New HashSet(Of Integer)()
+        Private ReadOnly _pendingApprovedAlerts As New List(Of SectionApprovalAlert)()
+        Private _trayNotifier As NotifyIcon
+        Private pnlApprovalBanner As Panel
+        Private lblApprovalBannerText As Label
+        Private btnViewApprovedAlerts As Button
+        Private btnDismissApprovedAlerts As Button
+
         ' Transient confirmations: the clock timer watches the status text; when a neutral
         ' (ink-colored) message sits unchanged past the window it returns to the ready line.
         ' Warnings and refusals keep their color and never auto-expire by design.
@@ -381,6 +391,7 @@ Namespace BTA_OSG
             ' recomputes staleness at bind time.
             changedTables.Remove("Heartbeat")
             NotifyNewDocumentsForMe()
+            NotifySectionApprovedDocuments()
             If changedTables.Count = 0 Then
                 If activeNavIndex = 5 Then
                     Dim dtBeat = EmbeddedDB.DataSet.Tables("Heartbeat")
@@ -393,63 +404,6 @@ Namespace BTA_OSG
                 PopulateStaffDropdowns()
             End If
             RefreshActiveTabGrid()
-        End Sub
-
-        ''' <summary>
-        ''' Diff the "documents assigned to me" set against the previous sync tick. New ids
-        ''' this seat did not create itself raise the Document Registry nav badge, one
-        ''' chime, and a status line; opening the Dashboard or Registry clears the badge.
-        ''' </summary>
-        Private Sub NotifyNewDocumentsForMe()
-            If CurrentUser Is Nothing OrElse Me.IsDisposed Then
-                _lastMyDocIds = Nothing
-                Return
-            End If
-            Dim myName = CurrentUser("FullName").ToString()
-            Dim currentIds As New HashSet(Of Integer)()
-            SyncLock EmbeddedDB.SyncRoot
-                Dim dt = EmbeddedDB.DataSet.Tables("Documents")
-                If dt Is Nothing OrElse Not dt.Columns.Contains("AssignedStaff") Then Return
-                For Each row As DataRow In dt.Rows
-                    If Not IsDBNull(row("AssignedStaff")) AndAlso
-                       String.Equals(row("AssignedStaff").ToString(), myName, StringComparison.OrdinalIgnoreCase) Then
-                        currentIds.Add(Convert.ToInt32(row("DocumentID")))
-                    End If
-                Next
-            End SyncLock
-
-            If _lastMyDocIds IsNot Nothing Then
-                Dim freshCount As Integer = 0
-                For Each id In currentIds
-                    If Not _lastMyDocIds.Contains(id) AndAlso Not _ownDocIds.Contains(id) Then freshCount += 1
-                Next
-                If freshCount > 0 Then
-                    _pendingNewForMe += freshCount
-                    UpdateRegistryNavBadge()
-                    ReportStatus(String.Format("{0} new document(s) routed to you. Open the Document Registry to see them.", freshCount))
-                    System.Media.SystemSounds.Asterisk.Play()
-                End If
-            End If
-            _lastMyDocIds = currentIds
-        End Sub
-
-        Private Sub UpdateRegistryNavBadge()
-            If navButtons Is Nothing OrElse navButtons.Count <= 2 Then Return
-            Dim btn = navButtons(2)
-            Dim nextText = If(_sidebarCollapsed, "", If(_pendingNewForMe > 0, String.Format("Registry ({0} new)", _pendingNewForMe), "Document Registry"))
-            Dim nextTip = If(_pendingNewForMe > 0, String.Format("Document Registry ({0} new document(s) routed to you)", _pendingNewForMe), If(_sidebarCollapsed, "Document Registry", Nothing))
-            If btn.Text <> nextText Then btn.Text = nextText
-            If Not String.Equals(tipNav.GetToolTip(btn), If(nextTip, ""), StringComparison.Ordinal) Then
-                tipNav.SetToolTip(btn, nextTip)
-            End If
-        End Sub
-
-        Private Sub MarkDocumentAsOwn(docCode As String)
-            If String.IsNullOrWhiteSpace(docCode) Then Return
-            SyncLock EmbeddedDB.SyncRoot
-                Dim rows = EmbeddedDB.DataSet.Tables("Documents").Select(String.Format("DocCode = '{0}'", docCode.Replace("'", "''")))
-                If rows.Length > 0 Then _ownDocIds.Add(Convert.ToInt32(rows(0)("DocumentID")))
-            End SyncLock
         End Sub
 
         Private Sub ShowOperatorWarningThreadSafe(message As String)
@@ -952,6 +906,11 @@ Namespace BTA_OSG
                     tmrResizeRefresh.Stop()
                     tmrResizeRefresh.Dispose()
                     tmrResizeRefresh = Nothing
+                End If
+                If _trayNotifier IsNot Nothing Then
+                    _trayNotifier.Visible = False
+                    _trayNotifier.Dispose()
+                    _trayNotifier = Nothing
                 End If
             End If
             MyBase.Dispose(disposing)

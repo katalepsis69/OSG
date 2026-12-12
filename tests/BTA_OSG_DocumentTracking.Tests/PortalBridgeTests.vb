@@ -24,6 +24,8 @@ Namespace BTA_OSG.Tests
         Public ReadOnly ReleaseUrlPushes As New Dictionary(Of String, String)()
         Public ReadOnly StatusRevisions As New Dictionary(Of String, Long)()
         Public ReadOnly UploadedPdfs As New Dictionary(Of String, String)()
+        Public ReadOnly RestrictedPushes As New Dictionary(Of String, Boolean)()
+        Public ReadOnly PublicNoticePushes As New Dictionary(Of String, String)()
         Public ReadOnly PushLog As New List(Of Tuple(Of String, String, Long, String))()
         Public Property ImportAcknowledgementSucceeds As Boolean = True
         Public Property RequirePdfForRelease As Boolean = False
@@ -51,7 +53,7 @@ Namespace BTA_OSG.Tests
             Return Task.FromResult(True)
         End Function
 
-        Public Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing, Optional portalRevision As Long = 0, Optional previousPublicStatus As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
+        Public Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing, Optional portalRevision As Long = 0, Optional previousPublicStatus As String = Nothing, Optional isRestricted As Boolean = False, Optional publicNotice As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
             If portalRevision <= 0 Then Return Task.FromResult(False)
             If RequirePdfForRelease AndAlso String.Equals(publicStatus, "Ready for Release", StringComparison.Ordinal) AndAlso Not UploadedPdfs.ContainsKey(controlNumber) Then
                 Return Task.FromResult(False)
@@ -59,6 +61,8 @@ Namespace BTA_OSG.Tests
             PushLog.Add(Tuple.Create(controlNumber, publicStatus, portalRevision, If(previousPublicStatus, "")))
             StatusPushes(controlNumber) = publicStatus
             StatusRevisions(controlNumber) = portalRevision
+            RestrictedPushes(controlNumber) = isRestricted
+            PublicNoticePushes(controlNumber) = If(publicNotice, "")
             Return Task.FromResult(True)
         End Function
 

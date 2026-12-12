@@ -42,7 +42,8 @@ Namespace BTA_OSG
              Tuple.Create("019_portal_intake_snapshots.sql", AppDatabaseName),
              Tuple.Create("020_portal_status_outbox.sql", AppDatabaseName),
              Tuple.Create("021_role_workflow_permissions.sql", AppDatabaseName),
-             Tuple.Create("022_remove_travel_and_restrict_sg.sql", AppDatabaseName)
+             Tuple.Create("022_remove_travel_and_restrict_sg.sql", AppDatabaseName),
+             Tuple.Create("023_document_restriction_and_verification.sql", AppDatabaseName)
         }
 
         ''' <summary>

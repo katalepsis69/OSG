@@ -88,6 +88,19 @@ Namespace BTA_OSG
             }
             ApplyHeaderPillColors(DocRow("CurrentStatus").ToString())
 
+            Dim isDocRestricted As Boolean = DocRow.Table.Columns.Contains("IsRestricted") AndAlso Not IsDBNull(DocRow("IsRestricted")) AndAlso Convert.ToBoolean(DocRow("IsRestricted"))
+            lblRestrictedPill = New Label With {
+                .Text = "RESTRICTED / PROHIBITED",
+                .Font = CivicCalmTheme.FontFieldLabel,
+                .BackColor = CivicCalmTheme.ColorDanger,
+                .ForeColor = CivicCalmTheme.ColorBadgeText,
+                .AutoSize = True,
+                .Padding = New Padding(10, 3, 10, 3),
+                .Margin = New Padding(0, 0, 10, 0),
+                .TextAlign = ContentAlignment.MiddleCenter,
+                .Visible = isDocRestricted
+            }
+
             lblStatusBadge = New Label With {
                 .Text = String.Format("Section: {0}   •   Staff: {1}", DocRow("AssignedSection"), DocRow("AssignedStaff")),
                 .Font = CivicCalmTheme.FontFieldLabel,
@@ -95,7 +108,7 @@ Namespace BTA_OSG
                 .AutoSize = True,
                 .Margin = New Padding(0, 3, 0, 0)
             }
-            flwMeta.Controls.AddRange(New Control() {lblHeaderPill, lblStatusBadge})
+            flwMeta.Controls.AddRange(New Control() {lblHeaderPill, lblRestrictedPill, lblStatusBadge})
             pnlTitles.Controls.AddRange(New Control() {lblCode, lblTitle, flwMeta})
 
             Dim pnlActions = CreateActionsPanel()
@@ -150,11 +163,15 @@ Namespace BTA_OSG
             btnArchive = CivicCalmTheme.CreateIconButton("Ma&rk Filed", "archive", 14, backColor:=CivicCalmTheme.ColorBadgeApprovedBg, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
             AddHandler btnArchive.Click, AddressOf OnArchive
 
-            btnReopen = CivicCalmTheme.CreateIconButton("Reop&en", "arrow-clockwise", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            btnReopen = CivicCalmTheme.CreateIconButton("Reope&n", "arrow-clockwise", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
             AddHandler btnReopen.Click, AddressOf OnReopenReview
 
             btnRoute = CivicCalmTheme.CreateIconButton("&Route", "arrows-split", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
             AddHandler btnRoute.Click, AddressOf OnRouteDocument
+
+            btnVerify = CivicCalmTheme.CreateIconButton("Valida&te && Verify", "shield-check", 14, backColor:=CivicCalmTheme.ColorBadgeApprovedBg, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
+            btnVerify.Name = "btnVerify"
+            AddHandler btnVerify.Click, AddressOf OnVerifyDocument
             btnEditDetails = CivicCalmTheme.CreateIconButton("&Edit Details", "file-text", 14, minHeight:=30, margin:=New Padding(0, 2, 4, 2))
             AddHandler btnEditDetails.Click, AddressOf OnEditDetails
 
@@ -178,7 +195,7 @@ Namespace BTA_OSG
 
             Me.CancelButton = btnClose
 
-            Dim barButtons = New Button() {btnRequestRevision, btnApprove, btnReject, btnResubmit, btnStartProcessing, btnRelease, btnArchive, btnReopen, btnRoute, btnEditDetails, btnMove, btnAttachLink, btnLaunchPdf, btnRoutingSlip, btnVoid, btnClose}
+            Dim barButtons = New Button() {btnRequestRevision, btnApprove, btnReject, btnResubmit, btnStartProcessing, btnRelease, btnArchive, btnReopen, btnVerify, btnRoute, btnEditDetails, btnMove, btnAttachLink, btnLaunchPdf, btnRoutingSlip, btnVoid, btnClose}
             For index = 0 To barButtons.Length - 1
                 Dim b = barButtons(index)
                 b.Padding = New Padding(6, 0, 8, 0)
@@ -265,7 +282,7 @@ Namespace BTA_OSG
             btnIssueDirective.Name = "btnIssueDirective"
             btnIssueDirective.Visible = False
             AddHandler btnIssueDirective.Click, AddressOf OnIssueDirective
-            btnAckDirective = CivicCalmTheme.CreateIconButton("&Acknowledge Directive", "check", 16, minHeight:=32)
+            btnAckDirective = CivicCalmTheme.CreateIconButton("Ackno&wledge Directive", "check", 16, minHeight:=32)
             btnAckDirective.Visible = False
             AddHandler btnAckDirective.Click, AddressOf OnAcknowledgeDirective
             AddHandler dgvDirectives.SelectionChanged, Sub() UpdateAcknowledgeButtonState()
@@ -465,6 +482,24 @@ Namespace BTA_OSG
                 AddOverviewRow("Current Processing Status:", DocumentStatus.DisplayName(stCode))
             End If
             AddOverviewRow("Assigned OPSEC Staff Member:", DocRow("AssignedStaff").ToString())
+            Dim verifiedBy = If(DocRow.Table.Columns.Contains("VerifiedByName") AndAlso Not IsDBNull(DocRow("VerifiedByName")), DocRow("VerifiedByName").ToString().Trim(), "")
+            Dim verifiedAt = If(DocRow.Table.Columns.Contains("VerifiedAtUTC") AndAlso Not IsDBNull(DocRow("VerifiedAtUTC")), DocRow("VerifiedAtUTC").ToString().Trim(), "")
+            Dim verifyNotes = If(DocRow.Table.Columns.Contains("VerificationNotes") AndAlso Not IsDBNull(DocRow("VerificationNotes")), DocRow("VerificationNotes").ToString().Trim(), "")
+            If Not String.IsNullOrEmpty(verifiedBy) OrElse Not String.IsNullOrEmpty(verifiedAt) Then
+                Dim verifySummary = "Verified by " & If(verifiedBy.Length > 0, verifiedBy, "OPSEC Staff")
+                If verifiedAt.Length > 0 Then verifySummary &= " (" & FormatStoredDate(verifiedAt) & ")"
+                If verifyNotes.Length > 0 Then verifySummary &= " : " & verifyNotes
+                AddOverviewRow("Staff Validation & Verification:", verifySummary, badgeBg:=CivicCalmTheme.ColorBadgeApprovedBg, badgeFg:=CivicCalmTheme.ColorBadgeText)
+            Else
+                AddOverviewRow("Staff Validation & Verification:", "Pending staff validation and verification", badgeBg:=CivicCalmTheme.ColorBadgePendingBg, badgeFg:=CivicCalmTheme.ColorBadgeText)
+            End If
+            Dim isRestricted = DocRow.Table.Columns.Contains("IsRestricted") AndAlso Not IsDBNull(DocRow("IsRestricted")) AndAlso Convert.ToBoolean(DocRow("IsRestricted"))
+            Dim restrictReason = If(DocRow.Table.Columns.Contains("RestrictionReason") AndAlso Not IsDBNull(DocRow("RestrictionReason")), DocRow("RestrictionReason").ToString().Trim(), "")
+            If isRestricted Then
+                AddOverviewRow("Release Restriction:", "RESTRICTED / PROHIBITED" & If(restrictReason.Length > 0, " : " & restrictReason, ""), badgeBg:=CivicCalmTheme.ColorBadgeRevisionBg, badgeFg:=CivicCalmTheme.ColorBadgeText)
+            Else
+                AddOverviewRow("Release Restriction:", "Standard (eligible for release after approval)")
+            End If
             AddOverviewRow("Last Action Taken:", DocRow("LastActionTaken").ToString())
             AddOverviewRow("Revision Punchlist Notes:", DocRow("RevisionPunchlist").ToString())
             AddOverviewRow("Cabinet Landmark ID:", DocRow("CabinetID").ToString())
@@ -511,10 +546,7 @@ Namespace BTA_OSG
 
             ' Deny-by-default so the external-browser escape hatch obeys the same gate as
             ' the preview tab and refuses invalid or non-HTTPS/PDF URLs up front.
-            Dim canSoftCopyUser As Boolean = False
-            If MainFrm.CurrentUser IsNot Nothing AndAlso MainFrm.CurrentUser.Table.Columns.Contains("CanSoftCopy") AndAlso Not IsDBNull(MainFrm.CurrentUser("CanSoftCopy")) Then
-                canSoftCopyUser = Convert.ToBoolean(MainFrm.CurrentUser("CanSoftCopy"))
-            End If
+            Dim canSoftCopyUser As Boolean = HasSoftCopyPermission()
             Dim rawSoftCopyUrl As String = If(IsDBNull(DocRow("GDriveURL")), "", DocRow("GDriveURL").ToString().Trim())
             Dim urlCheckError As String = ""
             Dim hasValidSoftCopyUrl As Boolean = Not String.IsNullOrEmpty(rawSoftCopyUrl) AndAlso EmbeddedDB.ValidateGDriveURL(rawSoftCopyUrl, urlCheckError)
@@ -535,7 +567,7 @@ Namespace BTA_OSG
 
             wvPreview = New Microsoft.Web.WebView2.WinForms.WebView2 With {
                 .Dock = DockStyle.Fill,
-                .DefaultBackgroundColor = Color.White
+                .DefaultBackgroundColor = CivicCalmTheme.ColorSurface
             }
 
             lblPreviewPlaceholder = New Label With {

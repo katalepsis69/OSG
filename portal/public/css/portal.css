@@ -1152,3 +1152,163 @@ body {
         font-size: 0.8125rem;
     }
 }
+
+/* Public tracking 5-stage progress tracker */
+.portal-progress-tracker {
+    margin-top: 1.25rem;
+    padding: 1rem 1.125rem;
+    background-color: var(--color-canvas);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+}
+.portal-progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.625rem;
+}
+.portal-progress-title {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-primary);
+}
+.portal-progress-pct {
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-accent);
+}
+.portal-progress-pct.is-stopped {
+    color: var(--color-danger);
+}
+.portal-progress-bar {
+    height: 8px;
+    width: 100%;
+    background-color: var(--color-border);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 0.875rem;
+}
+.portal-progress-fill {
+    height: 100%;
+    background-color: var(--color-accent);
+    transition: width 0.25s ease;
+}
+.portal-progress-fill.is-stopped {
+    background-color: var(--color-danger);
+}
+.portal-progress-steps {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+.portal-progress-step {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    min-width: 0;
+}
+.portal-progress-index {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    font-weight: 700;
+    background-color: var(--color-surface);
+    border: 1.5px solid var(--color-border);
+    color: var(--color-text-muted);
+}
+.portal-progress-step.is-complete {
+    color: var(--color-text);
+    font-weight: 600;
+}
+.portal-progress-step.is-complete .portal-progress-index {
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+    color: #ffffff;
+}
+.portal-progress-step.is-current {
+    color: var(--color-primary);
+    font-weight: 700;
+}
+.portal-progress-step.is-current .portal-progress-index {
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #ffffff;
+}
+.portal-progress-step.is-stopped {
+    color: var(--color-danger);
+    font-weight: 700;
+}
+.portal-progress-step.is-stopped .portal-progress-index {
+    background-color: var(--color-danger);
+    border-color: var(--color-danger);
+    color: #ffffff;
+}
+.portal-progress-label {
+    line-height: 1.25;
+}
+
+/* Official printable and downloadable release workspace */
+.portal-release-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+}
+.portal-btn-secondary {
+    background-color: var(--color-surface);
+    color: var(--color-primary);
+    border: 1.5px solid var(--color-primary);
+    min-height: 44px;
+}
+.portal-btn-secondary:hover {
+    background-color: var(--color-canvas);
+}
+.portal-pdf-preview-wrap {
+    margin-top: 1.25rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background-color: var(--color-canvas);
+}
+.portal-pdf-frame {
+    display: block;
+    width: 100%;
+    height: 680px;
+    border: 0;
+}
+@media (max-width: 768px) {
+    .portal-progress-steps {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.625rem;
+    }
+}
+@media (max-width: 600px) {
+    .portal-progress-steps {
+        grid-template-columns: 1fr;
+        gap: 0.5rem;
+    }
+    .portal-release-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .portal-release-actions .portal-btn,
+    .portal-release-actions .portal-btn-utility {
+        width: 100%;
+        justify-content: center;
+    }
+    .portal-pdf-frame {
+        height: 440px;
+    }
+}

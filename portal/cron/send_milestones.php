@@ -1,6 +1,7 @@
 <?php
 // BTA OSG External Intake Portal: Hourly Milestone Notification Worker
-// Dispatches batch email notifications for newly transitioned document statuses.
+// Dispatches batch email notifications for newly transitioned document statuses
+// and retries any queued/failed private release deliveries.
 // Invoked via system crontab: 0 * * * * php /var/www/portal/cron/send_milestones.php
 // Zero third-party dependencies. Uses native cURL to Brevo HTTP API (Port 443).
 
@@ -15,6 +16,7 @@ if (php_sapi_name() !== 'cli') {
 require_once __DIR__ . '/../lib/db.php';
 require_once __DIR__ . '/../lib/mail.php';
 require_once __DIR__ . '/../lib/public_status.php';
+require_once __DIR__ . '/../lib/release_dispatch.php';
 
 $startTime = microtime(true);
 $logPrefix = '[' . date('Y-m-d H:i:s') . ' UTC] [MilestoneCron] ';
@@ -24,71 +26,29 @@ echo $logPrefix . "Starting milestone notification run...\n";
 try {
     $pdo = get_db();
 
-    // Claim release notifications before sending. Links are random, hashed in storage,
-    // one-use, and never included in public tracking responses.
-    $pdo->beginTransaction();
-    $releaseRows = $pdo->query("SELECT rd.id, rd.document_id, rd.file_id, rd.recipient_email, rd.attempts,
-            d.control_number, d.document_title, COALESCE(d.requester_name, r.full_name) AS requester_name
-        FROM release_deliveries rd
-        JOIN documents d ON d.id = rd.document_id
-        JOIN requesters r ON r.id = d.requester_id
-        JOIN release_files f ON f.id = rd.file_id AND f.is_current = 1
-        WHERE d.public_status = 'Ready for Release'
-          AND ((rd.status IN ('queued', 'failed') AND rd.attempts < 5)
-           OR (rd.status = 'sending' AND rd.updated_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE)))
-        ORDER BY rd.id LIMIT 50 FOR UPDATE SKIP LOCKED")->fetchAll();
-    $claimDelivery = $pdo->prepare("UPDATE release_deliveries SET status = 'sending', attempts = attempts + 1, updated_at = NOW() WHERE id = ?");
-    $insertToken = $pdo->prepare('INSERT INTO release_tokens (token_hash, document_id, file_id, recipient_email, expires_at) VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? HOUR))');
-    $releaseTtlHours = osg_release_token_ttl_hours();
-    $releaseJobs = [];
-    $releaseBase = defined('PORTAL_BASE_URL') ? rtrim(PORTAL_BASE_URL, '/') : 'https://portal.bta-osg.gov.ph';
-    foreach ($releaseRows as $releaseRow) {
-        $rawToken = bin2hex(random_bytes(32));
-        $pdo->prepare('UPDATE release_tokens SET revoked_at = NOW() WHERE document_id = ? AND file_id = ? AND consumed_at IS NULL AND revoked_at IS NULL')->execute([(int)$releaseRow['document_id'], (int)$releaseRow['file_id']]);
-        $insertToken->execute([hash('sha256', $rawToken), (int)$releaseRow['document_id'], (int)$releaseRow['file_id'], (string)$releaseRow['recipient_email'], $releaseTtlHours]);
-        $claimDelivery->execute([(int)$releaseRow['id']]);
-        $releaseRow['token'] = $rawToken;
-        $releaseRow['link'] = $releaseBase . '/download.php?token=' . rawurlencode($rawToken);
-        $releaseJobs[] = $releaseRow;
-    }
-    $pdo->commit();
+    // Retry any queued or failed release deliveries (immediate dispatch runs on status/upload).
+    $releaseResult = osg_dispatch_release_deliveries($pdo);
+    echo $logPrefix . "Release deliveries accepted: {$releaseResult['accepted']}, failed: {$releaseResult['failed']}\n";
 
-    $acceptedReleaseCount = 0;
-    $failedReleaseCount = 0;
-    foreach ($releaseJobs as $job) {
-        $link = htmlspecialchars((string)$job['link'], ENT_QUOTES, 'UTF-8');
-        $name = htmlspecialchars((string)$job['requester_name'], ENT_QUOTES, 'UTF-8');
-        $control = htmlspecialchars((string)$job['control_number'], ENT_QUOTES, 'UTF-8');
-        $title = htmlspecialchars((string)$job['document_title'], ENT_QUOTES, 'UTF-8');
-        $html = '<p>Dear ' . $name . ',</p><p>Your verified official copy for ' . $control . ' is ready: ' . $title . '.</p><p><a href="' . $link . '">Download official PDF</a></p><p>This private link expires in ' . (int)$releaseTtlHours . ' hours and can be used once. This message confirms provider acceptance, not successful delivery to your inbox.</p>';
-        $mail = send_brevo_mail((string)$job['recipient_email'], (string)$job['requester_name'], 'Official release copy: ' . (string)$job['control_number'], $html);
-        if ($mail['success']) {
-            $upd = $pdo->prepare("UPDATE release_deliveries SET status = 'accepted', provider_message_id = ?, accepted_at = NOW(), updated_at = NOW(), last_error = NULL WHERE id = ?");
-            $upd->execute([substr((string)($mail['message_id'] ?? ''), 0, 190), (int)$job['id']]);
-            $acceptedReleaseCount++;
-        } else {
-            $pdo->prepare('UPDATE release_tokens SET revoked_at = NOW() WHERE token_hash = ?')->execute([hash('sha256', (string)$job['token'])]);
-            $pdo->prepare("UPDATE release_deliveries SET status = 'failed', last_error = ?, updated_at = NOW() WHERE id = ?")->execute([substr((string)($mail['error'] ?? 'Mail provider failed'), 0, 255), (int)$job['id']]);
-            $failedReleaseCount++;
-        }
-    }
-    echo $logPrefix . "Release deliveries accepted: $acceptedReleaseCount, failed: $failedReleaseCount\n";
-
-    // 1. Fetch unnotified milestones in batches of 50 where attempts < 5
+    // Fetch unnotified milestones in batches of 50 where attempts < 5
     $stmt = $pdo->prepare(
-        'SELECT 
+        'SELECT
             pm.id AS milestone_id,
             pm.public_status,
             pm.created_at AS milestone_time,
             pm.notification_attempts,
             d.control_number,
             d.document_title,
-            r.full_name,
-            r.email
+            COALESCE(d.is_restricted, 0) AS is_restricted,
+            d.public_notice,
+            COALESCE(d.requester_name, r.full_name) AS full_name,
+            COALESCE(d.requester_email, r.email) AS email
          FROM public_milestones pm
          JOIN documents d ON pm.document_id = d.id
          JOIN requesters r ON d.requester_id = r.id
-         WHERE pm.notified_at IS NULL AND (pm.notification_attempts IS NULL OR pm.notification_attempts < 5)
+         WHERE pm.notified_at IS NULL
+           AND (pm.notification_attempts IS NULL OR pm.notification_attempts < 5)
+           AND pm.created_at < DATE_SUB(NOW(), INTERVAL 1 MINUTE)
          ORDER BY pm.id ASC
          LIMIT 50'
     );
@@ -98,8 +58,8 @@ try {
     $sentCount = 0;
     $failCount = 0;
 
-    $trackBase = defined('PORTAL_BASE_URL') 
-        ? rtrim(PORTAL_BASE_URL, '/') 
+    $trackBase = defined('PORTAL_BASE_URL')
+        ? rtrim(PORTAL_BASE_URL, '/')
         : 'https://portal.bta-osg.gov.ph';
 
     $updateSuccess = $pdo->prepare('UPDATE public_milestones SET notified_at = NOW(), notification_attempts = notification_attempts + 1 WHERE id = ?');
@@ -113,11 +73,16 @@ try {
         $title = (string)$item['document_title'];
         $time = (string)$item['milestone_time'];
         $milestoneId = (int)$item['milestone_id'];
+        $isRestricted = ((int)($item['is_restricted'] ?? 0) === 1);
 
         $trackUrl = $trackBase . '/track.php?cn=' . urlencode($controlNumber);
 
-        $subject = 'Status Update: ' . $controlNumber . ' is now ' . $status . ' - BTA OSG';
-        $html = '
+        if ($status === 'Rejected' && $isRestricted) {
+            $subject = 'Restricted Document Notice: ' . $controlNumber . ' - BTA OSG';
+            $html = osg_build_prohibited_notice_email($name, $controlNumber, $title, (string)($item['public_notice'] ?? ''), $trackUrl);
+        } else {
+            $subject = 'Status Update: ' . $controlNumber . ' is now ' . $status . ' - BTA OSG';
+            $html = '
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
             <div style="background-color: #0f2a4a; padding: 20px; color: #ffffff; text-align: center;">
                 <h2 style="margin: 0; font-size: 1.25rem;">Bangsamoro Transition Authority</h2>
@@ -150,6 +115,7 @@ try {
                 <p style="font-size: 0.8125rem; color: #94a3b8;">This is an automated notification from the BTA OSG Public Document Portal.</p>
             </div>
         </div>';
+        }
 
         $res = send_brevo_mail($email, $name, $subject, $html);
         if ($res['success']) {
@@ -159,13 +125,11 @@ try {
             $failCount++;
             $errMsg = substr((string)($res['error'] ?? 'Unknown send error'), 0, 255);
             $updateFailure->execute([$errMsg, $milestoneId]);
-            // The cron log is world-readable on many VPS images: recipient addresses are
-            // PII, so failures identify the milestone, not the citizen.
             echo $logPrefix . "Failed milestone #$milestoneId for $controlNumber: " . $errMsg . "\n";
         }
     }
 
-    // 2. Housekeeping: Expire unverified submissions older than 24 hours
+    // Housekeeping: expire unverified submissions older than 24 hours
     $pruneSub = $pdo->prepare(
         'UPDATE pending_submissions
          SET status = \'expired\'
@@ -174,8 +138,7 @@ try {
     $pruneSub->execute();
     $expiredCount = $pruneSub->rowCount();
 
-    // 3. Housekeeping: Remove expired OTP codes older than 7 days, plus any dev-helper
-    // OTP temp files for tokens that no longer have a pending submission.
+    // Housekeeping: remove expired OTP codes older than 7 days and orphaned dev OTP files
     $pruneOtp = $pdo->prepare('DELETE FROM otp_codes WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY)');
     $pruneOtp->execute();
     $prunedOtpCount = $pruneOtp->rowCount();
@@ -203,7 +166,6 @@ try {
         $expiredCount,
         $prunedOtpCount
     );
-
 } catch (Throwable $ex) {
     echo $logPrefix . 'Fatal error during milestone notification run: ' . $ex->getMessage() . "\n";
     exit(1);

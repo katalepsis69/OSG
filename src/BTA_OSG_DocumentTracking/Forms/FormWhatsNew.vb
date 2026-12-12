@@ -403,6 +403,32 @@ Namespace BTA_OSG
         End Function
 
         Public Shared ReadOnly CurrentReleaseChangelogMarkdown As String = Lines(
+            "### What's New in v1.0.1",
+            "",
+            "#### Keyboard",
+            "- Fixed shortcut collisions across workspace screens: Dashboard banner Dismiss now uses Alt+D, Search and Storage Route Selection uses Alt+T, Sign In with RFID Badge uses Alt+I, and Document Details Reopen and Acknowledge Directive use Alt+N and Alt+W.",
+            "",
+            "#### Documents and routing",
+            "- Desk staff can click Validate & Verify in Document Details before Secretary-General review to record verification notes and mark restricted or prohibited records with a required reason.",
+            "- Restricted or prohibited documents show a red badge in Document Details, block soft-copy PDF uploads and release links, allow Secretary-General rejection as prohibited with a safe notice, and display a restricted alert on the public tracking page.",
+            "- When Secretary-General approves a document, assigned section desks receive a green Dashboard alert banner, an approval count on the Dashboard sidebar button, a desktop tray alert, and a notification chime.",
+            "- Restored the + Issue Directive button in Document Details after uploading a soft-copy scan.",
+            "",
+            "#### Improvements",
+            "- Public tracking page shows a five-stage progress bar across Received, Under Review, Approved, For Processing, and Ready for Release.",
+            "- Release link page lets verified requesters print or download approved PDFs within a 15-minute window after opening the one-use email link, and renders branded error pages when a link has expired or already been used.",
+            "- Preview and PDF launch buttons in Document Details and Search and Storage enforce the same staff soft-copy permission checks, and reject portal addresses that do not use a valid web link.",
+            "- Updated User Manual, Administrator Manual, Setup Guide, and Office Flow guides to match the five active roles, Document Details directives, and hosted portal steps.",
+            "",
+            "#### Fixes",
+            "- Fixed unreadable dark text on dark backgrounds in the Dashboard section approval banner and Document Details release restriction row.",
+            "- Kept the approved document count on the Dashboard sidebar button visible after collapsing or expanding the sidebar.",
+            "- Synced offline edits to document details, soft-copy links, verification stamps, and restriction flags cleanly when the connection comes back, and saved connected edits together so partial updates cannot stick.",
+            "- Refused staff validation checks on finished documents (released, filed, completed, archived, rejected, or cancelled) and on unauthorized desks.",
+            "- Kept RFID card ID formatting consistent across staff badge enrollment and unrecognized-card handling."
+        )
+
+        Private Shared ReadOnly V100ChangelogMarkdown As String = Lines(
             "### What's New in v1.0.0",
             "",
             "#### Documents and routing",
@@ -433,13 +459,18 @@ Namespace BTA_OSG
             "- Fixed portal status bridge sync ordering in Demo mode and held milestone release emails until public status reaches Ready for Release."
         )
 
-        ' Offline fallback changelog aligned to the v1.0.0 baseline.
+        ' Offline fallback changelog aligned to the v1.0.0+ releases.
         Private Shared Function GetLocalHistory() As List(Of LocalHistoryEntry)
             Return New List(Of LocalHistoryEntry) From {
                 New LocalHistoryEntry With {
+                    .VersionText = "1.0.1",
+                    .ReleaseDate = New DateTime(2026, 12, 12),
+                    .MarkdownBody = CurrentReleaseChangelogMarkdown
+                },
+                New LocalHistoryEntry With {
                     .VersionText = "1.0.0",
                     .ReleaseDate = New DateTime(2026, 12, 8),
-                    .MarkdownBody = CurrentReleaseChangelogMarkdown
+                    .MarkdownBody = V100ChangelogMarkdown
                 }
             }
         End Function

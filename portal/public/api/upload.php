@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/bridge_auth.php';
 require_once __DIR__ . '/../../lib/db.php';
+require_once __DIR__ . '/../../lib/release_dispatch.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -60,7 +61,7 @@ if ($magic !== '%PDF-') {
 
 try {
     $pdo = get_db();
-    $docStmt = $pdo->prepare('SELECT id, requester_email, COALESCE(requester_name, \'Requester\') AS requester_name, public_status FROM documents WHERE control_number = ?');
+    $docStmt = $pdo->prepare('SELECT id, requester_email, COALESCE(requester_name, \'Requester\') AS requester_name, public_status, COALESCE(is_restricted, 0) AS is_restricted FROM documents WHERE control_number = ?');
     $docStmt->execute([$controlNumber]);
     $doc = $docStmt->fetch();
 
@@ -88,6 +89,12 @@ try {
         @file_put_contents($htaccessPath, "Require all denied\n");
     }
 
+    if ((int)($doc['is_restricted'] ?? 0) === 1) {
+        http_response_code(409);
+        echo json_encode(['success' => false, 'error' => 'Restricted or prohibited documents cannot be uploaded for public release.'], JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     // Upload before the release step so the document has a PDF when it becomes
     // Ready for Release; delivery is queued only from that final status.
     if (!in_array($doc['public_status'], ['For Processing', 'Ready for Release'], true) ||
@@ -105,7 +112,7 @@ try {
 
     try {
         $pdo->beginTransaction();
-        $lock = $pdo->prepare('SELECT id FROM documents WHERE id = ? AND public_status IN (\'For Processing\', \'Ready for Release\') FOR UPDATE');
+        $lock = $pdo->prepare('SELECT id FROM documents WHERE id = ? AND public_status IN (\'For Processing\', \'Ready for Release\') AND COALESCE(is_restricted, 0) = 0 FOR UPDATE');
         $lock->execute([(int)$doc['id']]);
         if (!$lock->fetch()) throw new RuntimeException('Release status changed during upload.');
         $pdo->prepare('UPDATE release_files SET is_current = 0 WHERE document_id = ? AND is_current = 1')->execute([(int)$doc['id']]);
@@ -122,10 +129,22 @@ try {
         throw $ex;
     }
 
+    $deliveryState = 'queued';
+    if ($doc['public_status'] === 'Ready for Release') {
+        try {
+            $dispatch = osg_dispatch_release_deliveries($pdo, (int)$doc['id']);
+            if ($dispatch['accepted'] > 0) {
+                $deliveryState = 'sent';
+            }
+        } catch (Throwable $mailEx) {
+            error_log('[Bridge Upload Mail Warning] ' . $mailEx->getMessage());
+        }
+    }
+
     echo json_encode([
         'success' => true,
         'control_number' => $controlNumber,
-        'delivery' => 'queued'
+        'delivery' => $deliveryState
     ], JSON_UNESCAPED_SLASHES);
 } catch (Throwable $ex) {
     http_response_code(500);

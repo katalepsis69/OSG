@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/bridge_auth.php';
 require_once __DIR__ . '/../../lib/public_status.php';
+require_once __DIR__ . '/../../lib/release_dispatch.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -36,6 +37,9 @@ if (!is_array($data) || empty($data['control_number']) || empty($data['public_st
 $controlNumber = trim((string)$data['control_number']);
 $publicStatus = trim((string)$data['public_status']);
 $expectedPrevious = isset($data['previous_status']) ? trim((string)$data['previous_status']) : '';
+$hasRestricted = array_key_exists('is_restricted', $data);
+$isRestricted = $hasRestricted ? (bool)$data['is_restricted'] : false;
+$publicNotice = isset($data['public_notice']) ? trim((string)$data['public_notice']) : '';
 $revision = 0;
 if ($hasRevision) {
     $revision = filter_var($data['portal_revision'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -70,7 +74,7 @@ try {
 
     // 1. Locate and lock the document before checking its previous public state.
     $pdo->beginTransaction();
-    $docStmt = $pdo->prepare('SELECT id, public_status, portal_revision FROM documents WHERE control_number = ? FOR UPDATE');
+    $docStmt = $pdo->prepare('SELECT id, public_status, portal_revision, COALESCE(is_restricted, 0) AS is_restricted, public_notice FROM documents WHERE control_number = ? FOR UPDATE');
     $docStmt->execute([$controlNumber]);
     $doc = $docStmt->fetch();
 
@@ -87,6 +91,8 @@ try {
     $documentId = (int)$doc['id'];
     $currentStatus = (string)$doc['public_status'];
     $currentRevision = (int)$doc['portal_revision'];
+    $effectiveRestricted = $hasRestricted ? $isRestricted : ((int)($doc['is_restricted'] ?? 0) === 1);
+    $effectiveNotice = $effectiveRestricted ? osg_public_restricted_notice($publicNotice !== '' ? $publicNotice : (string)($doc['public_notice'] ?? '')) : null;
 
     if (!osg_previous_status_matches($expectedPrevious, $currentStatus)) {
         $pdo->rollBack();
@@ -130,6 +136,13 @@ try {
         exit;
     }
 
+    if ($publicStatus === 'Ready for Release' && $effectiveRestricted) {
+        $pdo->rollBack();
+        http_response_code(409);
+        echo json_encode(['success' => false, 'error' => 'Restricted or prohibited documents cannot be marked Ready for Release.'], JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     if ($publicStatus === 'Ready for Release' && $currentStatus !== 'Ready for Release') {
         $fileStmt = $pdo->prepare('SELECT 1 FROM release_files WHERE document_id = ? AND is_current = 1 LIMIT 1');
         $fileStmt->execute([$documentId]);
@@ -142,11 +155,11 @@ try {
     }
 
     $nextRevision = $hasRevision ? $revision : $currentRevision + 1;
-    $updDoc = $pdo->prepare('UPDATE documents SET public_status = ?, portal_revision = ? WHERE id = ?');
-    $updDoc->execute([$publicStatus, $nextRevision, $documentId]);
+    $updDoc = $pdo->prepare('UPDATE documents SET public_status = ?, portal_revision = ?, is_restricted = ?, public_notice = ? WHERE id = ?');
+    $updDoc->execute([$publicStatus, $nextRevision, $effectiveRestricted ? 1 : 0, $effectiveNotice, $documentId]);
     $revision = $nextRevision;
 
-    if ($publicStatus !== 'Ready for Release') {
+    if ($publicStatus !== 'Ready for Release' || $effectiveRestricted) {
         $pdo->prepare('UPDATE release_tokens SET revoked_at = NOW() WHERE document_id = ? AND consumed_at IS NULL AND revoked_at IS NULL')->execute([$documentId]);
         $pdo->prepare("UPDATE release_deliveries SET status = 'revoked', updated_at = NOW() WHERE document_id = ? AND status IN ('queued', 'sending', 'failed')")->execute([$documentId]);
     } elseif ($currentStatus !== 'Ready for Release') {
@@ -161,6 +174,17 @@ try {
     $insMs->execute([$documentId, $revision, $publicStatus]);
 
     $pdo->commit();
+
+    // Best-effort immediate email dispatch after commit; cron retries any provider error.
+    try {
+        if ($publicStatus === 'Ready for Release' && !$effectiveRestricted) {
+            osg_dispatch_release_deliveries($pdo, $documentId);
+        } elseif ($publicStatus === 'Rejected' && $effectiveRestricted) {
+            osg_dispatch_prohibited_notice($pdo, $documentId);
+        }
+    } catch (Throwable $mailEx) {
+        error_log('[Bridge Mail Dispatch Warning] ' . $mailEx->getMessage());
+    }
 
     echo json_encode([
         'success' => true,

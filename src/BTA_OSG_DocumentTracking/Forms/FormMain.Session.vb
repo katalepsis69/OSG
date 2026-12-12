@@ -201,6 +201,7 @@ Namespace BTA_OSG
             End If
             SetSgQueueMode(awaitingOnly:=False, refreshNow:=False)
             ApplyExecutiveHomeVisibility(False)
+            ResetSectionApprovalAlerts()
             UpdateAuthChrome()
             PopulateStaffDropdowns()
             RefreshAdminRoleOptions()
@@ -237,6 +238,7 @@ Namespace BTA_OSG
             PopulateStaffDropdowns()
             RefreshAdminRoleOptions()
             RefreshActiveTabGrid()
+            NotifySectionApprovedDocuments()
             TriggerAuthAuditSync()
         End Sub
 
@@ -268,7 +270,10 @@ Namespace BTA_OSG
             End If
             CurrentUser = user
             RefreshDesktopSession()
-            If identityChanged Then ResetDashboardFilters()
+            If identityChanged Then
+                ResetSectionApprovalAlerts()
+                ResetDashboardFilters()
+            End If
             ApplySessionRoleScope(user, resetGlobalFilter:=identityChanged)
             lblStatusMessage.Text = "Authenticated: " & user("FullName").ToString()
             lblStatusMessage.ForeColor = CivicCalmTheme.ColorInk
@@ -327,10 +332,11 @@ Namespace BTA_OSG
         ''' the seat's lag. Refresh the mirror and invite a second tap instead of
         ''' counting a failed tap against the account; otherwise lockout or refusal.</summary>
         Private Sub HandleUnrecognizedCard(uid As String, maskedUid As String)
+            Dim cleanUid = EmbeddedDB.SanitizeCardUid(uid)
             Dim staleMirrorResolved As Boolean = False
             If AppStartup.UserRepo IsNot Nothing AndAlso Program.IsDatabaseConnected Then
                 Try
-                    Dim knownUser = AppStartup.UserRepo.GetByCardPublicID(uid.Trim().ToUpperInvariant())
+                    Dim knownUser = AppStartup.UserRepo.GetByCardPublicID(cleanUid)
                     If knownUser IsNot Nothing Then
                         If Program.Coordinator IsNot Nothing Then Program.Coordinator.RefreshFromServer("Users")
                         EmbeddedDB.LogAudit("SYSTEM", "Badge recognized on the server; this seat's staff mirror was stale and has been refreshed [Card: " & maskedUid & "]", actionType:="MIRROR_REFRESH")
@@ -344,7 +350,7 @@ Namespace BTA_OSG
             If Not staleMirrorResolved Then
                 If AppStartup.UserRepo IsNot Nothing AndAlso Program.IsDatabaseConnected Then
                     Try
-                        Dim ownerId = AppStartup.UserRepo.GetCardOwnerUserId(uid.Trim().ToUpperInvariant())
+                        Dim ownerId = AppStartup.UserRepo.GetCardOwnerUserId(cleanUid)
                         AppStartup.UserRepo.RecordFailedAttempt(maskedUid, ownerId, If(ownerId.HasValue, "Revoked or inactive card tap", "Unrecognized card tap"), AppSettings.Instance.RfidSettings.LockoutThreshold)
                     Catch
                     End Try

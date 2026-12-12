@@ -607,10 +607,40 @@ Namespace BTA_OSG
             EmbeddedDB.ApproveDocument(docId, staffName, notes, staffUserId)
         End Sub
 
-        Public Sub RejectDocument(docId As Integer, staffName As String, reason As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
+        Public Sub VerifyDocument(docId As Integer, staffName As String, notes As String, isRestricted As Boolean, restrictionReason As String, staffUserId As Integer)
+            RequireActorPermission(staffUserId, RbacPolicy.DOC_EDIT)
+            Dim cleanReason = If(restrictionReason, "").Trim()
+            Dim cleanNotes = If(notes, "").Trim()
+            If isRestricted AndAlso String.IsNullOrWhiteSpace(cleanReason) Then
+                Throw New ArgumentException("A reason is required before marking a document restricted or prohibited.", NameOf(restrictionReason))
+            End If
+            If IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing Then
+                If TryRunWorkflowWrite("VerifyDocument", Sub(tx)
+                                                             Dim doc = AppStartup.DocumentRepo.GetById(docId)
+                                                             If doc Is Nothing Then Throw New GuardRefusedException("Document " & docId.ToString() & " no longer exists.")
+                                                             Dim statusCode = StatusCodeFor(doc.StatusID)
+                                                             If DocumentStatus.IsTerminalStatus(statusCode) Then
+                                                                 Throw New GuardRefusedException("Documents in " & DocumentStatus.DisplayName(statusCode) & " status cannot be verified or reclassified.")
+                                                             End If
+                                                             AppStartup.DocumentRepo.UpdateVerification(docId, staffUserId, staffName, cleanNotes, isRestricted, cleanReason, tx)
+                                                             If AppStartup.AuditService IsNot Nothing Then
+                                                                 AppStartup.AuditService.LogEvent("DOCUMENT_VERIFIED", "Document", docId.ToString(),
+                                                                                                  doc.DocCode, Nothing,
+                                                                                                  "{""VerifiedBy"":""" & AuditService.JsonText(staffName) & """,""IsRestricted"":" & If(isRestricted, "true", "false") & ",""Notes"":""" & AuditService.JsonText(cleanNotes) & """}",
+                                                                                                  True, Nothing, tx)
+                                                             End If
+                                                         End Sub) Then
+                    PullAfterWrite("Documents", "AuditTrail")
+                    Return
+                End If
+            End If
+            EmbeddedDB.VerifyDocument(docId, staffName, cleanNotes, isRestricted, cleanReason, staffUserId)
+        End Sub
+
+        Public Sub RejectDocument(docId As Integer, staffName As String, reason As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0, Optional isProhibited As Boolean = False)
             RequireActorPermission(staffUserId, RbacPolicy.DIRECTIVE_ISSUE)
             If IsDatabaseConnected AndAlso AppStartup.RoutingService IsNot Nothing Then
-                If TryRunSql("RejectDocument", Sub() AppStartup.RoutingService.RejectDocument(docId, staffUserId, reason, expectedFromStatusId)) Then
+                If TryRunSql("RejectDocument", Sub() AppStartup.RoutingService.RejectDocument(docId, staffUserId, reason, expectedFromStatusId, isProhibited)) Then
                     PullAfterWrite("Documents", "RoutingLogs", "AuditTrail")
                     Return
                 End If
@@ -618,7 +648,11 @@ Namespace BTA_OSG
             Dim doc = EmbeddedDB.GetDocumentByID(docId)
             RequireCurrentSnapshot(doc, expectedFromStatusId)
             RoutingStepService.RequireOfficeActor(doc, staffUserId, SectionNames.SGOffice)
-            EmbeddedDB.RejectDocument(docId, staffName, reason, staffUserId)
+            If isProhibited Then
+                EmbeddedDB.RejectProhibitedDocument(docId, staffName, reason, staffUserId)
+            Else
+                EmbeddedDB.RejectDocument(docId, staffName, reason, staffUserId)
+            End If
         End Sub
 
         Public Sub ReleaseDocument(docId As Integer, staffName As String, notes As String, staffUserId As Integer, Optional expectedFromStatusId As Integer = 0)
@@ -733,19 +767,15 @@ Namespace BTA_OSG
         Public Sub UpdateSoftCopyLink(docId As Integer, newUrl As String, staffName As String, staffUserId As Integer)
             Dim cleanUrl = If(newUrl, "").Trim()
             If IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing Then
-                Dim extCn As String = ""
-                Dim currentStatusCode As String = ""
-                If TryRunSql("UpdateSoftCopyLink", Sub()
-                                                       Dim existing = AppStartup.DocumentRepo.GetById(docId)
-                                                       If existing Is Nothing Then Throw New InvalidOperationException("Document " & docId.ToString() & " no longer exists.")
-                                                       existing.GoogleDriveUrl = cleanUrl
-                                                       AppStartup.DocumentRepo.Update(existing, staffUserId)
-                                                       extCn = existing.ExternalControlNumber
-                                                       currentStatusCode = StatusCodeFor(existing.StatusID)
-                                                       If AppStartup.AuditService IsNot Nothing Then
-                                                           AppStartup.AuditService.LogEvent("SOFT_COPY_LINK_UPDATED", "Document", docId.ToString(), existing.DocCode, Nothing, cleanUrl, True, "Soft-copy link updated")
-                                                       End If
-                                                   End Sub) Then
+                If TryRunWorkflowWrite("UpdateSoftCopyLink", Sub(tx)
+                                                                 Dim existing = AppStartup.DocumentRepo.GetById(docId)
+                                                                 If existing Is Nothing Then Throw New GuardRefusedException("Document " & docId.ToString() & " no longer exists.")
+                                                                 existing.GoogleDriveUrl = cleanUrl
+                                                                 AppStartup.DocumentRepo.Update(existing, staffUserId, tx)
+                                                                 If AppStartup.AuditService IsNot Nothing Then
+                                                                     AppStartup.AuditService.LogEvent("SOFT_COPY_LINK_UPDATED", "Document", docId.ToString(), existing.DocCode, Nothing, cleanUrl, True, "Soft-copy link updated", tx)
+                                                                 End If
+                                                             End Sub) Then
                     PullAfterWrite("Documents", "AuditTrail")
                     Return
                 End If
@@ -765,26 +795,26 @@ Namespace BTA_OSG
             If String.IsNullOrWhiteSpace(cleanTitle) Then Throw New ArgumentException("Document title is required.")
 
             If IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing Then
-                If TryRunSql("UpdateDocumentDetails", Sub()
-                                                          Dim existing = AppStartup.DocumentRepo.GetById(docId)
-                                                          If existing Is Nothing Then Throw New InvalidOperationException("Document " & docId.ToString() & " no longer exists.")
-                                                          Dim statusCode = StatusCodeFor(existing.StatusID)
-                                                          If DocumentStatus.IsTerminalStatus(statusCode) Then
-                                                              Throw New InvalidOperationException("Documents in " & DocumentStatus.DisplayName(statusCode) & " status cannot be edited.")
-                                                          End If
-                                                          Dim oldSummary = existing.Title
-                                                          existing.Title = cleanTitle
-                                                          existing.OriginOffice = cleanOrigin
-                                                          existing.DestinationOffice = cleanDest
-                                                          existing.FlowDirection = cleanFlow
-                                                          existing.Subcategory = cleanSubcategory
-                                                          existing.GoogleDriveUrl = cleanUrl
-                                                          existing.Remarks = cleanRemarks
-                                                          AppStartup.DocumentRepo.Update(existing, updatedByUserId)
-                                                          If AppStartup.AuditService IsNot Nothing Then
-                                                              AppStartup.AuditService.LogEvent("DOCUMENT_UPDATED", "Document", docId.ToString(), existing.DocCode, oldSummary, cleanTitle, True, "Document details updated by " & updatedByName)
-                                                          End If
-                                                      End Sub) Then
+                If TryRunWorkflowWrite("UpdateDocumentDetails", Sub(tx)
+                                                                    Dim existing = AppStartup.DocumentRepo.GetById(docId)
+                                                                    If existing Is Nothing Then Throw New GuardRefusedException("Document " & docId.ToString() & " no longer exists.")
+                                                                    Dim statusCode = StatusCodeFor(existing.StatusID)
+                                                                    If DocumentStatus.IsTerminalStatus(statusCode) Then
+                                                                        Throw New GuardRefusedException("Documents in " & DocumentStatus.DisplayName(statusCode) & " status cannot be edited.")
+                                                                    End If
+                                                                    Dim oldSummary = existing.Title
+                                                                    existing.Title = cleanTitle
+                                                                    existing.OriginOffice = cleanOrigin
+                                                                    existing.DestinationOffice = cleanDest
+                                                                    existing.FlowDirection = cleanFlow
+                                                                    existing.Subcategory = cleanSubcategory
+                                                                    existing.GoogleDriveUrl = cleanUrl
+                                                                    existing.Remarks = cleanRemarks
+                                                                    AppStartup.DocumentRepo.Update(existing, updatedByUserId, tx)
+                                                                    If AppStartup.AuditService IsNot Nothing Then
+                                                                        AppStartup.AuditService.LogEvent("DOCUMENT_UPDATED", "Document", docId.ToString(), existing.DocCode, oldSummary, cleanTitle, True, "Document details updated by " & updatedByName, tx)
+                                                                    End If
+                                                                End Sub) Then
                     PullAfterWrite("Documents", "AuditTrail")
                     Return
                 End If
@@ -797,7 +827,7 @@ Namespace BTA_OSG
         ''' cache, as before. Returns True when the enrolment landed in the shared database.
         ''' </summary>
         Public Function RegisterUser(fullName As String, role As String, office As String, cardUid As String, canRoute As Boolean, canMove As Boolean, canSoftCopy As Boolean, enrolledByName As String, enrolledByUserId As Integer, Optional claimGuard As Boolean = False) As Boolean
-            Dim cleanUid = If(cardUid, "").Trim().ToUpperInvariant()
+            Dim cleanUid = EmbeddedDB.SanitizeCardUid(cardUid)
             If IsDatabaseConnected AndAlso AppStartup.UserRepo IsNot Nothing Then
                 If EnsureUserInSql(fullName, role, office, cleanUid, canRoute, canMove, canSoftCopy, enrolledByUserId, claimGuard) Then
                     PullAfterWrite("Users", "AuditTrail")

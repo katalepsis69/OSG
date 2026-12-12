@@ -73,6 +73,17 @@ Namespace BTA_OSG
 
         Public Async Function UploadReleasePdfWithSyncAsync(controlNumber As String, filePath As String) As Task(Of String)
             If AppStartup.PortalBridgeClient Is Nothing Then Return ""
+            Dim isRestricted As Boolean = EmbeddedDB.IsDocumentRestrictedByExternalControlNumber(controlNumber)
+            If Not isRestricted AndAlso IsDatabaseConnected AndAlso AppStartup.DocumentRepo IsNot Nothing Then
+                Try
+                    Dim sqlDoc = AppStartup.DocumentRepo.GetByExternalControlNumber(controlNumber)
+                    If sqlDoc IsNot Nothing AndAlso sqlDoc.IsRestricted Then isRestricted = True
+                Catch
+                End Try
+            End If
+            If isRestricted Then
+                Throw New InvalidOperationException("This document is marked Restricted / Prohibited and cannot be uploaded for external portal release.")
+            End If
             Await PushPortalStatusOutboxAsync().ConfigureAwait(False)
             Dim uploaded = Await AppStartup.PortalBridgeClient.UploadReleasePdfAsync(controlNumber, filePath).ConfigureAwait(False)
             If Not String.IsNullOrWhiteSpace(uploaded) Then
@@ -82,14 +93,21 @@ Namespace BTA_OSG
         End Function
 
         Private Async Function PushSqlPortalOutboxAsync() As Task(Of Integer)
-            Dim events As New List(Of Tuple(Of Long, String, String, Long, String))()
+            Dim events As New List(Of Tuple(Of Long, String, String, Long, String, Boolean, String))()
             Try
                 Using conn = AppStartup.ConnectionFactory.CreateConnection()
                     Using cmd As New Microsoft.Data.SqlClient.SqlCommand(
-                        "SELECT TOP (100) OutboxID, ControlNumber, PublicStatus, Revision, PreviousPublicStatus FROM dbo.tbl_PortalStatusOutbox WHERE DeliveredAtUTC IS NULL ORDER BY OutboxID", conn)
+                        "SELECT TOP (100) OutboxID, ControlNumber, PublicStatus, Revision, PreviousPublicStatus, ISNULL(IsRestricted, 0) AS IsRestricted, ISNULL(PublicNotice, '') AS PublicNotice FROM dbo.tbl_PortalStatusOutbox WHERE DeliveredAtUTC IS NULL ORDER BY OutboxID", conn)
                         Using reader = cmd.ExecuteReader()
                             While reader.Read()
-                                events.Add(Tuple.Create(Convert.ToInt64(reader("OutboxID")), Convert.ToString(reader("ControlNumber")), Convert.ToString(reader("PublicStatus")), Convert.ToInt64(reader("Revision")), If(IsDBNull(reader("PreviousPublicStatus")), "", Convert.ToString(reader("PreviousPublicStatus")))))
+                                events.Add(Tuple.Create(
+                                    Convert.ToInt64(reader("OutboxID")),
+                                    Convert.ToString(reader("ControlNumber")),
+                                    Convert.ToString(reader("PublicStatus")),
+                                    Convert.ToInt64(reader("Revision")),
+                                    If(IsDBNull(reader("PreviousPublicStatus")), "", Convert.ToString(reader("PreviousPublicStatus"))),
+                                    Not IsDBNull(reader("IsRestricted")) AndAlso Convert.ToBoolean(reader("IsRestricted")),
+                                    If(IsDBNull(reader("PublicNotice")), "", Convert.ToString(reader("PublicNotice")))))
                             End While
                         End Using
                     End Using
@@ -132,7 +150,7 @@ Namespace BTA_OSG
             Return delivered
         End Function
 
-        Private Async Function DeliverPortalOutboxEventsAsync(events As List(Of Tuple(Of Long, String, String, Long, String)),
+        Private Async Function DeliverPortalOutboxEventsAsync(events As List(Of Tuple(Of Long, String, String, Long, String, Boolean, String)),
                                                                markDelivered As Func(Of Long, Integer),
                                                                markError As Action(Of Long, String)) As Task(Of Integer)
             Dim blockedDocuments As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -141,7 +159,13 @@ Namespace BTA_OSG
                 If blockedDocuments.Contains(statusEvent.Item2) Then Continue For
                 Dim pushed As Boolean = False
                 Try
-                    pushed = Await AppStartup.PortalBridgeClient.PushPublicStatusAsync(statusEvent.Item2, statusEvent.Item3, portalRevision:=statusEvent.Item4, previousPublicStatus:=statusEvent.Item5).ConfigureAwait(False)
+                    pushed = Await AppStartup.PortalBridgeClient.PushPublicStatusAsync(
+                        statusEvent.Item2,
+                        statusEvent.Item3,
+                        portalRevision:=statusEvent.Item4,
+                        previousPublicStatus:=statusEvent.Item5,
+                        isRestricted:=statusEvent.Item6,
+                        publicNotice:=statusEvent.Item7).ConfigureAwait(False)
                 Catch
                     pushed = False
                 End Try
@@ -322,6 +346,8 @@ Namespace BTA_OSG
                            "ISNULL(d.ExternalControlNumber, '') AS ExternalControlNumber, ISNULL(d.RequesterGender, '') AS RequesterGender, " &
                            "ISNULL(d.RequesterName, '') AS RequesterName, ISNULL(d.RequesterEmail, '') AS RequesterEmail, ISNULL(d.RequesterPhone, '') AS RequesterPhone, " &
                            "ISNULL(d.SubmitterType, '') AS SubmitterType, ISNULL(d.OrganizationName, '') AS OrganizationName, ISNULL(d.Subcategory, '') AS Subcategory, ISNULL(d.Description, '') AS Description, " &
+                           "ISNULL(d.IsRestricted, 0) AS IsRestricted, ISNULL(d.RestrictionReason, '') AS RestrictionReason, " &
+                           "d.VerifiedByUserID, ISNULL(d.VerifiedByName, '') AS VerifiedByName, CONVERT(varchar(19), d.VerifiedAtUTC, 120) AS VerifiedAtUTC, ISNULL(d.VerificationNotes, '') AS VerificationNotes, " &
                            "ISNULL(d.CreatedByUserID, 0) AS CreatedByUserID, ISNULL(cu.Office, '') AS CreatedByOffice, d.RowVersion " &
                            "FROM dbo.tbl_Documents d " &
                            "LEFT JOIN dbo.tbl_DocumentTypes dt ON dt.DocumentTypeID = d.DocumentTypeID " &

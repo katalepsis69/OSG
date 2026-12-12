@@ -357,6 +357,57 @@ $tests = [
             throw new RuntimeException('Clarify helper must return paraphrased title and description.');
         }
     },
+    'ReleaseSessionGrant_AllowsBothPrintAndDownloadFor15MinutesThenExpires' => static function (): void {
+        $session = [];
+        $hash = hash('sha256', str_repeat('a', 64));
+        $now = 1700000000;
+        osg_grant_release_session($session, $hash, 42, str_repeat('b', 48) . '.pdf', 'COMM-2026-0001-ABCD', $now);
+        $active = osg_read_release_session($session, $hash, $now + 899);
+        if ($active === null || $active['file_id'] !== 42 || $active['control_number'] !== 'COMM-2026-0001-ABCD') {
+            throw new RuntimeException('Release session grant must remain readable for both print and download within 15 minutes.');
+        }
+        if (osg_read_release_session($session, $hash, $now + 901) !== null) {
+            throw new RuntimeException('Release session grant must expire after 15 minutes.');
+        }
+        if (osg_read_release_session($session, hash('sha256', str_repeat('c', 64)), $now + 10) !== null) {
+            throw new RuntimeException('Mismatched token hash must not read another release grant.');
+        }
+    },
+    'RestrictedNotice_SanitizesAndDefaultsWhenBlank' => static function (): void {
+        $default = osg_public_restricted_notice('   ');
+        if (!str_contains(strtolower($default), 'restricted') && !str_contains(strtolower($default), 'prohibited')) {
+            throw new RuntimeException('Blank restricted notice must fall back to a clear restricted/prohibited message.');
+        }
+        $capped = osg_public_restricted_notice(str_repeat('x', 300));
+        if (mb_strlen($capped) !== 255) {
+            throw new RuntimeException('Public restricted notice must cap at 255 characters.');
+        }
+    },
+    'PublicProgressSteps_MapsAllWorkflowAndStoppedStates' => static function (): void {
+        $cases = [
+            'Received' => [20, 0, false],
+            'Under Review' => [40, 1, false],
+            'Approved' => [60, 2, false],
+            'For Processing' => [80, 3, false],
+            'Ready for Release' => [100, 4, false],
+        ];
+        foreach ($cases as $status => [$pct, $idx, $stopped]) {
+            $p = osg_public_progress_steps($status);
+            if ($p['percent'] !== $pct || $p['active_index'] !== $idx || $p['stopped'] !== $stopped || count($p['steps']) !== 5) {
+                throw new RuntimeException("Unexpected progress model for {$status}.");
+            }
+        }
+        $prohibited = osg_public_progress_steps('Rejected', true);
+        if (!$prohibited['stopped'] || $prohibited['percent'] !== 40 || $prohibited['stop_label'] !== 'Restricted / Prohibited') {
+            throw new RuntimeException('Rejected restricted document must render as stopped Restricted / Prohibited.');
+        }
+    },
+    'GeminiScreen_PromptCoversProhibitedDocuments' => static function (): void {
+        $prompt = strtolower(osg_intake_screen_system_prompt());
+        if (!str_contains($prompt, 'prohibited') || !str_contains($prompt, 'restricted')) {
+            throw new RuntimeException('Intake screening prompt must explicitly guard against prohibited/restricted record requests.');
+        }
+    },
 ];
 
 $failed = 0;

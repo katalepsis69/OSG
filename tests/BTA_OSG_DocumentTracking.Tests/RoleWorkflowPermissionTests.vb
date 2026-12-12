@@ -209,16 +209,20 @@ Namespace BTA_OSG.Tests
         <TestMethod>
         Public Sub RoleWorkflowMigration_IsEmbeddedAndRegisteredAfterExistingScripts()
             Const scriptName As String = "022_remove_travel_and_restrict_sg.sql"
-            Using stream = GetType(DatabaseProvisioner).Assembly.GetManifestResourceStream("osgsql." & scriptName)
-                Assert.IsNotNull(stream, "Provisioning must ship the travel-removal and SG-restriction migration inside the application.")
-                Assert.IsTrue(stream.Length > 0)
-            End Using
+            Const latestScript As String = "023_document_restriction_and_verification.sql"
+            For Each requiredScript In {scriptName, latestScript}
+                Using stream = GetType(DatabaseProvisioner).Assembly.GetManifestResourceStream("osgsql." & requiredScript)
+                    Assert.IsNotNull(stream, "Provisioning must ship migration " & requiredScript & " inside the application.")
+                    Assert.IsTrue(stream.Length > 0)
+                End Using
+            Next
             Dim catalog = GetType(DatabaseProvisioner).GetField("CatalogScripts", BindingFlags.Static Or BindingFlags.NonPublic)
             Assert.IsNotNull(catalog)
             Dim scripts = DirectCast(catalog.GetValue(Nothing), IEnumerable(Of Tuple(Of String, String))).ToArray()
             Assert.AreEqual(1, scripts.Count(Function(entry) entry.Item1 = "021_role_workflow_permissions.sql"))
             Assert.AreEqual(1, scripts.Count(Function(entry) entry.Item1 = scriptName))
-            Assert.AreEqual(scriptName, scripts.Last().Item1)
+            Assert.AreEqual(1, scripts.Count(Function(entry) entry.Item1 = latestScript))
+            Assert.AreEqual(latestScript, scripts.Last().Item1)
             Assert.AreEqual(DatabaseProvisioner.AppDatabaseName, scripts.Last().Item2)
         End Sub
 

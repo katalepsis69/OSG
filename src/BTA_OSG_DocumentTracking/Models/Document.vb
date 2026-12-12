@@ -39,5 +39,11 @@ Namespace BTA_OSG
         Public Property OrganizationName As String
         Public Property Subcategory As String
         Public Property Description As String
+        Public Property IsRestricted As Boolean
+        Public Property RestrictionReason As String
+        Public Property VerifiedByUserID As Integer?
+        Public Property VerifiedByName As String
+        Public Property VerifiedAtUTC As DateTime?
+        Public Property VerificationNotes As String
     End Class
 End Namespace

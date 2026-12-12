@@ -7,6 +7,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/db.php';
+require_once __DIR__ . '/../lib/public_status.php';
 require_once __DIR__ . '/../lib/ratelimit.php';
 require_once __DIR__ . '/../lib/session.php';
 portal_session_start();
@@ -55,7 +56,7 @@ if ($searchedCn !== '') {
 
                 // 1. Query strictly the public_documents view
                 $stmt = $pdo->prepare(
-                    'SELECT control_number, category, document_title, public_status, created_at
+                    'SELECT control_number, category, document_title, public_status, is_restricted, public_notice, created_at
                      FROM public_documents
                      WHERE control_number = ?'
                 );
@@ -80,8 +81,9 @@ if ($searchedCn !== '') {
                     echo json_encode($document ? [
                         'found' => true,
                         'status' => (string)$document['public_status'],
+                        'restricted' => ((int)($document['is_restricted'] ?? 0) === 1),
                         'count' => count($milestones),
-                    'html' => render_tracking_receipt($document, $milestones)
+                        'html' => render_tracking_receipt($document, $milestones)
                     ] : ['found' => false]);
                     exit;
                 }
@@ -142,6 +144,8 @@ function format_pst_time(string $utcTimeStr): string {
  */
 function render_tracking_receipt(array $document, array $milestones): string {
     $statusKey = strtolower(str_replace(' ', '-', (string)$document['public_status']));
+    $isRestricted = ((int)($document['is_restricted'] ?? 0) === 1);
+    $progress = osg_public_progress_steps((string)$document['public_status'], $isRestricted);
     $custodyText = match ($statusKey) {
         'received' => 'Office of the Secretary-General &bull; Records Section',
         'under-review' => 'Records Section &bull; Under Evaluation',
@@ -200,7 +204,33 @@ function render_tracking_receipt(array $document, array $milestones): string {
             </div>
         </div>
 
-        <?php if ($statusKey === 'rejected'): ?>
+        <section class="portal-progress-tracker" aria-label="Document workflow progress">
+            <div class="portal-progress-header">
+                <span class="portal-progress-title">Document Progress</span>
+                <span class="portal-progress-pct<?= $progress['stopped'] ? ' is-stopped' : '' ?>">
+                    <?= $progress['stopped'] ? htmlspecialchars($progress['stop_label'], ENT_QUOTES, 'UTF-8') : ($progress['percent'] . '% Complete') ?>
+                </span>
+            </div>
+            <div class="portal-progress-bar" role="progressbar" aria-valuenow="<?= (int)$progress['percent'] ?>" aria-valuemin="0" aria-valuemax="100" aria-label="Workflow completion percentage">
+                <div class="portal-progress-fill<?= $progress['stopped'] ? ' is-stopped' : '' ?>" style="width: <?= (int)$progress['percent'] ?>%;"></div>
+            </div>
+            <ol class="portal-progress-steps">
+                <?php foreach ($progress['steps'] as $idx => $step): ?>
+                    <li class="portal-progress-step is-<?= htmlspecialchars($step['state'], ENT_QUOTES, 'UTF-8') ?>"<?= ($step['state'] === 'current' || $step['state'] === 'stopped') ? ' aria-current="step"' : '' ?>>
+                        <span class="portal-progress-index" aria-hidden="true"><?= ($step['state'] === 'complete') ? '&#10003;' : (($step['state'] === 'stopped') ? '!' : (string)($idx + 1)) ?></span>
+                        <span class="portal-progress-label"><?= htmlspecialchars($step['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                    </li>
+                <?php endforeach; ?>
+            </ol>
+        </section>
+
+        <?php if ($isRestricted): ?>
+        <div class="portal-alert portal-alert-danger" role="alert">
+            <span class="portal-alert-title">Restricted / Prohibited Document:</span>
+            <?= htmlspecialchars(osg_public_restricted_notice((string)($document['public_notice'] ?? '')), ENT_QUOTES, 'UTF-8') ?>
+            Please contact the Office of the Secretary-General Records Section for official guidance.
+        </div>
+        <?php elseif ($statusKey === 'rejected'): ?>
         <div class="portal-alert portal-alert-danger" role="alert">
             <span class="portal-alert-title">Submission Not Approved:</span>
             This submission was not approved for further processing. Please contact the Records Section for assistance.
@@ -209,7 +239,7 @@ function render_tracking_receipt(array $document, array $milestones): string {
             <div class="portal-alert portal-alert-info" style="margin-top: 1.25rem;" role="status">
                 <div class="portal-alert-title">Digital Document Release</div>
                 <div>
-                    The Records Section will send the verified requester a private download link when the release is ready.
+                    Your private printable and downloadable PDF release link has been queued for delivery to the verified requester email on file.
                 </div>
             </div>
         <?php endif; ?>
@@ -504,6 +534,7 @@ function render_tracking_receipt(array $document, array $milestones): string {
     (function() {
         var cn = <?= json_encode((string)$document['control_number']) ?>;
         var currentStatus = <?= json_encode((string)$document['public_status']) ?>;
+        var currentRestricted = <?= ((int)($document['is_restricted'] ?? 0) === 1) ? 'true' : 'false' ?>;
         var currentCount = <?= count($milestones) ?>;
         var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         setInterval(function() {
@@ -512,8 +543,9 @@ function render_tracking_receipt(array $document, array $milestones): string {
                 .then(function(r) { return r.ok ? r.json() : null; })
                 .then(function(d) {
                     if (!d || !d.found || !d.html) return;
-                    if (d.status === currentStatus && d.count === currentCount) return;
+                    if (d.status === currentStatus && Boolean(d.restricted) === currentRestricted && d.count === currentCount) return;
                     currentStatus = d.status;
+                    currentRestricted = Boolean(d.restricted);
                     currentCount = d.count;
                     var box = document.getElementById('track-receipt-container');
                     if (!box) return;

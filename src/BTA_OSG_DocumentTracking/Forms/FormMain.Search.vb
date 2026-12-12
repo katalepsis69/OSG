@@ -84,7 +84,7 @@ Namespace BTA_OSG
 
             Dim btnSearchPrintSlip = CivicCalmTheme.CreateIconButton("&Print Slip", "printer", 14, margin:=New Padding(0, 4, 8, 0))
 
-            btnSearchRoute = CivicCalmTheme.CreateIconButton("Route &Selection", "arrows-split", 14, margin:=New Padding(0, 4, 8, 0))
+            btnSearchRoute = CivicCalmTheme.CreateIconButton("Route Selec&tion", "arrows-split", 14, margin:=New Padding(0, 4, 8, 0))
 
             btnOpenPDF = CivicCalmTheme.CreateIconButton("La&unch PDF", "folder-open", margin:=New Padding(0, 4, 0, 0))
 
@@ -189,10 +189,11 @@ Namespace BTA_OSG
                 Return
             End If
 
-            ' Deny-by-default: only an explicit CanSoftCopy=True grants soft-copy launch.
+            ' Deny-by-default: require both CanSoftCopy and RbacPolicy.PDF_OPEN, matching FormDocumentDetail.HasSoftCopyPermission.
             Dim canSoftCopy As Boolean = False
             If CurrentUser IsNot Nothing AndAlso CurrentUser.Table.Columns.Contains("CanSoftCopy") AndAlso Not IsDBNull(CurrentUser("CanSoftCopy")) Then
-                canSoftCopy = Convert.ToBoolean(CurrentUser("CanSoftCopy"))
+                canSoftCopy = Convert.ToBoolean(CurrentUser("CanSoftCopy")) AndAlso
+                              SessionManager.SignedInActorHasPermission(CurrentStaffUserId(), RbacPolicy.PDF_OPEN)
             End If
             If Not canSoftCopy Then
                 ReportRefusal("Access Denied: Current user does not have permission to view or launch soft-copy attachments.")

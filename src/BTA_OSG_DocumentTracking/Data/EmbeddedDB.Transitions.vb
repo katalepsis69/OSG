@@ -191,7 +191,6 @@ Namespace BTA_OSG
 
         Public Shared Sub RequestRevision(docId As Integer, punchlistNotes As String, returnSection As String, staffName As String, Optional staffUserId As Integer = 1)
             If String.IsNullOrWhiteSpace(punchlistNotes) Then Throw New ArgumentException("A revision reason is required.", NameOf(punchlistNotes))
-            Dim extCn As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
@@ -213,14 +212,10 @@ Namespace BTA_OSG
                 AddDirective(docId, "REVISION_REQUESTED", targetSec, punchlistNotes, staffName, isOffline:=True, issuedByUserId:=staffUserId)
                 AddRoutingLog(docId, SectionNames.SGOffice, targetSec, staffName, "REVISION_REQUESTED", punchlistNotes, isOffline:=True, routedByUserId:=staffUserId)
                 LogAudit(staffName, "Revision requested for Document #" & docId & " with punchlist: " & punchlistNotes, isOffline:=True, userId:=staffUserId, actionType:="REVISION_REQUESTED")
-
-                extCn = RowString(doc, "ExternalControlNumber")
             End SyncLock
-
         End Sub
 
         Public Shared Sub ResubmitDocument(docId As Integer, staffName As String, notes As String, Optional staffUserId As Integer = 1)
-            Dim extCn As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
@@ -236,16 +231,11 @@ Namespace BTA_OSG
                 MarkDirty()
 
                 AddRoutingLog(docId, originSec, SectionNames.SGOffice, staffName, "RESUBMITTED", notes, isOffline:=True, routedByUserId:=staffUserId)
-                LogAudit(staffName, "Document #" & docId & " resubmitted by " & originSec & " to Sec Gen: " & notes, isOffline:=True, userId:=staffUserId, actionType:="RESUBMITTED")
-
-                extCn = RowString(doc, "ExternalControlNumber")
+                LogAudit(staffName, "Document #" & docId & " resubmitted by " & originSec & " to Sec Gen: " & notes, isOffline:=True, userId:=staffUserId, actionType:="DOCUMENT_RESUBMITTED")
             End SyncLock
-
         End Sub
 
         Public Shared Sub ApproveDocument(docId As Integer, staffName As String, notes As String, Optional staffUserId As Integer = 1)
-            Dim extCn As String = ""
-            Dim releaseUrl As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
@@ -264,14 +254,85 @@ Namespace BTA_OSG
                 AddDirective(docId, "APPROVED", processingOffice, notes, staffName, isOffline:=True, issuedByUserId:=staffUserId)
                 AddRoutingLog(docId, fromOffice, processingOffice, staffName, "APPROVED", notes, isOffline:=True, routedByUserId:=staffUserId)
                 LogAudit(staffName, "Document #" & docId & " approved by " & staffName & ": " & notes, isOffline:=True, userId:=staffUserId, actionType:="APPROVED")
-
-                extCn = RowString(doc, "ExternalControlNumber")
-                releaseUrl = RowString(doc, "GDriveURL")
             End SyncLock
-
         End Sub
 
+        Public Const DefaultRestrictedPublicNotice As String = "The requested document is classified as restricted or prohibited from public release."
+
+        Public Shared Sub SetDocumentRestriction(docId As Integer, isRestricted As Boolean, reason As String, staffName As String, Optional staffUserId As Integer = 1)
+            Dim cleanReason = If(reason, "").Trim()
+            If isRestricted AndAlso String.IsNullOrWhiteSpace(cleanReason) Then
+                Throw New ArgumentException("A reason is required before marking a document restricted or prohibited.", NameOf(reason))
+            End If
+            SyncLock _syncLock
+                Dim doc = FindDocumentRow(docId)
+                If doc Is Nothing Then Throw New InvalidOperationException("The document no longer exists.")
+                If doc.Table.Columns.Contains("IsRestricted") Then doc("IsRestricted") = isRestricted
+                If doc.Table.Columns.Contains("RestrictionReason") Then doc("RestrictionReason") = If(isRestricted, cleanReason, "")
+                If doc.Table.Columns.Contains("ModifiedByUserID") Then doc("ModifiedByUserID") = staffUserId
+                If doc.Table.Columns.Contains("PendingSync") Then doc("PendingSync") = True
+                MarkDirty()
+                LogAudit(staffName,
+                         If(isRestricted, "Document #" & docId & " marked restricted/prohibited: " & cleanReason, "Document #" & docId & " restriction cleared."),
+                         isOffline:=True, userId:=staffUserId,
+                         actionType:=If(isRestricted, "DOCUMENT_RESTRICTED", "DOCUMENT_UNRESTRICTED"))
+            End SyncLock
+        End Sub
+
+        Public Shared Sub VerifyDocument(docId As Integer, staffName As String, notes As String, isRestricted As Boolean, restrictionReason As String, Optional staffUserId As Integer = 1)
+            Dim cleanReason = If(restrictionReason, "").Trim()
+            Dim cleanNotes = If(notes, "").Trim()
+            If isRestricted AndAlso String.IsNullOrWhiteSpace(cleanReason) Then
+                Throw New ArgumentException("A reason is required before marking a document restricted or prohibited.", NameOf(restrictionReason))
+            End If
+            SyncLock _syncLock
+                Dim doc = FindDocumentRow(docId)
+                If doc Is Nothing Then Throw New InvalidOperationException("The document no longer exists.")
+                Dim currentCode = RowString(doc, "CurrentStatus").Trim().ToUpperInvariant()
+                If DocumentStatus.IsTerminalStatus(currentCode) Then
+                    Throw New GuardRefusedException("Documents in " & DocumentStatus.DisplayName(currentCode) & " status cannot be verified or reclassified.")
+                End If
+                If doc.Table.Columns.Contains("VerifiedByUserID") Then doc("VerifiedByUserID") = staffUserId
+                If doc.Table.Columns.Contains("VerifiedByName") Then doc("VerifiedByName") = If(staffName, "").Trim()
+                If doc.Table.Columns.Contains("VerifiedAtUTC") Then doc("VerifiedAtUTC") = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss")
+                If doc.Table.Columns.Contains("VerificationNotes") Then doc("VerificationNotes") = cleanNotes
+                If doc.Table.Columns.Contains("IsRestricted") Then doc("IsRestricted") = isRestricted
+                If doc.Table.Columns.Contains("RestrictionReason") Then doc("RestrictionReason") = If(isRestricted, cleanReason, "")
+                If doc.Table.Columns.Contains("ModifiedByUserID") Then doc("ModifiedByUserID") = staffUserId
+                If doc.Table.Columns.Contains("PendingSync") Then doc("PendingSync") = True
+                MarkDirty()
+                Dim summary = "Document #" & docId & " validated and verified by " & If(staffName, "").Trim()
+                If isRestricted Then summary &= " [RESTRICTED: " & cleanReason & "]"
+                If cleanNotes.Length > 0 Then summary &= ": " & cleanNotes
+                LogAudit(staffName, summary, isOffline:=True, userId:=staffUserId, actionType:="DOCUMENT_VERIFIED")
+            End SyncLock
+        End Sub
+
+        Public Shared Function IsDocumentRestrictedByExternalControlNumber(controlNumber As String) As Boolean
+            Dim cleanCn = If(controlNumber, "").Trim()
+            If cleanCn.Length = 0 Then Return False
+            SyncLock _syncLock
+                EnsureInitialized()
+                Dim dt = DataSet.Tables("Documents")
+                If dt Is Nothing OrElse Not dt.Columns.Contains("ExternalControlNumber") OrElse Not dt.Columns.Contains("IsRestricted") Then Return False
+                For Each row As DataRow In dt.Rows
+                    If String.Equals(RowString(row, "ExternalControlNumber").Trim(), cleanCn, StringComparison.OrdinalIgnoreCase) Then
+                        Return RowBool(row, "IsRestricted")
+                    End If
+                Next
+                Return False
+            End SyncLock
+        End Function
+
         Public Shared Sub RejectDocument(docId As Integer, staffName As String, reason As String, Optional staffUserId As Integer = 1)
+            RejectDocumentCore(docId, staffName, reason, staffUserId, isProhibited:=False)
+        End Sub
+
+        Public Shared Sub RejectProhibitedDocument(docId As Integer, staffName As String, reason As String, Optional staffUserId As Integer = 1)
+            RejectDocumentCore(docId, staffName, reason, staffUserId, isProhibited:=True)
+        End Sub
+
+        Private Shared Sub RejectDocumentCore(docId As Integer, staffName As String, reason As String, staffUserId As Integer, isProhibited As Boolean)
             If String.IsNullOrWhiteSpace(reason) Then Throw New ArgumentException("A rejection reason is required.", NameOf(reason))
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
@@ -279,22 +340,24 @@ Namespace BTA_OSG
                 RequireTransition(doc, "REJECTED", "be rejected")
 
                 Dim prevCode = doc("CurrentStatus").ToString()
+                If isProhibited Then
+                    If doc.Table.Columns.Contains("IsRestricted") Then doc("IsRestricted") = True
+                    If doc.Table.Columns.Contains("RestrictionReason") Then doc("RestrictionReason") = reason.Trim()
+                End If
                 doc("CurrentStatus") = "REJECTED"
                 EnqueuePortalStatusIfDemo(doc, prevCode, "REJECTED")
                 doc("AssignedSection") = SectionNames.Records
-                doc("LastActionTaken") = "Rejected by " & staffName & ": " & reason.Trim()
+                doc("LastActionTaken") = If(isProhibited, "Rejected (Prohibited) by ", "Rejected by ") & staffName & ": " & reason.Trim()
                 If doc.Table.Columns.Contains("ModifiedByUserID") Then doc("ModifiedByUserID") = staffUserId
                 If doc.Table.Columns.Contains("PendingSync") Then doc("PendingSync") = True
                 MarkDirty()
 
-                AddRoutingLog(docId, SectionNames.SGOffice, SectionNames.Records, staffName, "REJECTED", reason.Trim(), isOffline:=True, routedByUserId:=staffUserId)
-                LogAudit(staffName, "Document #" & docId & " rejected: " & reason.Trim(), isOffline:=True, userId:=staffUserId, actionType:="DOCUMENT_REJECTED")
+                AddRoutingLog(docId, SectionNames.SGOffice, SectionNames.Records, staffName, "REJECTED", If(isProhibited, "[PROHIBITED] ", "") & reason.Trim(), isOffline:=True, routedByUserId:=staffUserId)
+                LogAudit(staffName, "Document #" & docId & If(isProhibited, " rejected as prohibited: ", " rejected: ") & reason.Trim(), isOffline:=True, userId:=staffUserId, actionType:=If(isProhibited, "DOCUMENT_PROHIBITED_REJECTED", "DOCUMENT_REJECTED"))
             End SyncLock
         End Sub
 
         Public Shared Sub ReleaseDocument(docId As Integer, staffName As String, notes As String, Optional staffUserId As Integer = 1)
-            Dim extCn As String = ""
-            Dim releaseUrl As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
@@ -313,16 +376,10 @@ Namespace BTA_OSG
 
                 AddRoutingLog(docId, fromOffice, filingOffice, staffName, "RELEASED", notes, isOffline:=True, routedByUserId:=staffUserId)
                 LogAudit(staffName, "Document #" & docId & " released: " & notes, isOffline:=True, userId:=staffUserId, actionType:="RELEASED")
-
-                extCn = RowString(doc, "ExternalControlNumber")
-                releaseUrl = RowString(doc, "GDriveURL")
             End SyncLock
-
         End Sub
 
         Public Shared Sub ArchiveDocument(docId As Integer, staffName As String, notes As String, Optional staffUserId As Integer = 1)
-            Dim extCn As String = ""
-            Dim releaseUrl As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
@@ -341,16 +398,11 @@ Namespace BTA_OSG
 
                 AddRoutingLog(docId, fromOffice, filingOffice, staffName, "FILED", notes, isOffline:=True, routedByUserId:=staffUserId)
                 LogAudit(staffName, "Document #" & docId & " filed in Central Archival: " & notes, isOffline:=True, userId:=staffUserId, actionType:="ARCHIVED")
-
-                extCn = RowString(doc, "ExternalControlNumber")
-                releaseUrl = RowString(doc, "GDriveURL")
             End SyncLock
-
         End Sub
 
         Public Shared Sub ReopenForReview(docId As Integer, notes As String, staffName As String, Optional staffUserId As Integer = 1)
             If String.IsNullOrWhiteSpace(notes) Then Throw New ArgumentException("A reason is required to reopen the document.", NameOf(notes))
-            Dim extCn As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
@@ -370,16 +422,11 @@ Namespace BTA_OSG
 
                 AddRoutingLog(docId, priorOffice, SectionNames.SGOffice, staffName, "FOR_REVIEW", "Reopened for review: " & notes, isOffline:=True, routedByUserId:=staffUserId, enforceRoutingPolicy:=False)
                 LogAudit(staffName, "Document #" & docId & " reopened for review from " & currentCode & ": " & notes, isOffline:=True, userId:=staffUserId, actionType:="REOPENED_FOR_REVIEW")
-
-                extCn = RowString(doc, "ExternalControlNumber")
             End SyncLock
-
         End Sub
 
         Public Shared Sub UpdateSoftCopyLink(docId As Integer, newUrl As String, staffName As String, Optional staffUserId As Integer = 1)
             Dim cleanUrl = If(newUrl, "").Trim()
-            Dim extCn As String = ""
-            Dim statusCode As String = ""
             SyncLock _syncLock
                 Dim doc = FindDocumentRow(docId)
                 If doc Is Nothing Then Return
@@ -388,8 +435,6 @@ Namespace BTA_OSG
                 If doc.Table.Columns.Contains("PendingSync") Then doc("PendingSync") = True
                 MarkDirty()
 
-                extCn = RowString(doc, "ExternalControlNumber")
-                statusCode = RowString(doc, "CurrentStatus")
                 Dim desc = If(String.IsNullOrEmpty(cleanUrl),
                               $"Cleared soft-copy link on Document #{docId}",
                               $"Updated soft-copy link on Document #{docId}: {cleanUrl}")
@@ -427,6 +472,8 @@ Namespace BTA_OSG
 
             Dim nextPublic = DocumentService.MapToPublicStatus(nextCode)
             If nextPublic.Length = 0 Then Return
+            Dim isRestricted = RowBool(doc, "IsRestricted")
+            If isRestricted AndAlso String.Equals(nextPublic, "Ready for Release", StringComparison.Ordinal) Then Return
             Dim prevPublic = DocumentService.MapToPublicStatus(prevCode)
 
             Dim hasRevCol = doc.Table.Columns.Contains("PortalRevision")
@@ -442,13 +489,15 @@ Namespace BTA_OSG
             r("PreviousPublicStatus") = prevPublic
             r("PublicStatus") = nextPublic
             r("Revision") = nextRev
+            If outbox.Columns.Contains("IsRestricted") Then r("IsRestricted") = isRestricted
+            If outbox.Columns.Contains("PublicNotice") Then r("PublicNotice") = If(isRestricted, DefaultRestrictedPublicNotice, "")
             r("DeliveredAtUTC") = ""
             r("LastError") = ""
             outbox.Rows.Add(r)
         End Sub
 
-        Public Shared Function GetPendingPortalOutbox() As List(Of Tuple(Of Long, String, String, Long, String))
-            Dim events As New List(Of Tuple(Of Long, String, String, Long, String))()
+        Public Shared Function GetPendingPortalOutbox() As List(Of Tuple(Of Long, String, String, Long, String, Boolean, String))
+            Dim events As New List(Of Tuple(Of Long, String, String, Long, String, Boolean, String))()
             SyncLock _syncLock
                 EnsureInitialized()
                 Dim dt = DataSet.Tables("PortalOutbox")
@@ -459,7 +508,9 @@ Namespace BTA_OSG
                         RowString(r, "ControlNumber"),
                         RowString(r, "PublicStatus"),
                         If(IsDBNull(r("Revision")), 0L, Convert.ToInt64(r("Revision"))),
-                        RowString(r, "PreviousPublicStatus")))
+                        RowString(r, "PreviousPublicStatus"),
+                        RowBool(r, "IsRestricted"),
+                        RowString(r, "PublicNotice")))
                 Next
             End SyncLock
             Return events

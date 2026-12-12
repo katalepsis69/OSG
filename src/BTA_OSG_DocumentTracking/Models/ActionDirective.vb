@@ -12,7 +12,6 @@ Namespace BTA_OSG
         Public Property IssuedByUserID As Integer
         Public Property IssuedAtUTC As DateTime
         Public Property IsActive As Boolean
-        Public Property SupersededByDirectiveID As Integer?
         Public Property Remarks As String
         Public Property AssignedTo As String
     End Class

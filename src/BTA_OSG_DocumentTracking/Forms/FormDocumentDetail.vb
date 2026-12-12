@@ -18,6 +18,7 @@ Namespace BTA_OSG
         Private lblCode As Label
         Private lblTitle As Label
         Private lblHeaderPill As Label
+        Private lblRestrictedPill As Label
         Private lblStatusBadge As Label
 
         Private btnRoutingSlip As Button
@@ -40,6 +41,7 @@ Namespace BTA_OSG
         Private btnArchive As Button
         Private btnReopen As Button
         Private btnRoute As Button
+        Private btnVerify As Button
         Private btnEditDetails As Button
         Private btnMove As Button
         Private btnAttachLink As Button
@@ -167,6 +169,7 @@ Namespace BTA_OSG
             If lblHeaderPill IsNot Nothing Then
                 lblHeaderPill.Text = DocumentStatus.DisplayName(curStatus)
                 ApplyHeaderPillColors(curStatus)
+                If lblRestrictedPill IsNot Nothing Then lblRestrictedPill.Visible = DocRow.Table.Columns.Contains("IsRestricted") AndAlso Not IsDBNull(DocRow("IsRestricted")) AndAlso Convert.ToBoolean(DocRow("IsRestricted"))
             End If
             Dim badgeSection = DocRow("AssignedSection").ToString().Trim()
             If String.IsNullOrEmpty(badgeSection) Then badgeSection = DocumentService.GetDefaultSectionForCategory(DocRow("DocType").ToString())

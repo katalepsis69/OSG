@@ -117,7 +117,7 @@ Namespace BTA_OSG
             Return True
         End Function
 
-        Public Function RejectDocument(docId As Integer, rejectedByUserId As Integer, reason As String, Optional expectedFromStatusId As Integer = 0) As Boolean
+        Public Function RejectDocument(docId As Integer, rejectedByUserId As Integer, reason As String, Optional expectedFromStatusId As Integer = 0, Optional isProhibited As Boolean = False) As Boolean
             If String.IsNullOrWhiteSpace(reason) Then Throw New ArgumentException("A rejection reason is required.", NameOf(reason))
             RequirePermission(rejectedByUserId, RbacPolicy.DIRECTIVE_ISSUE)
             Dim doc = _docRepo.GetById(docId)
@@ -128,20 +128,23 @@ Namespace BTA_OSG
             Using conn = _docRepo.ConnectionFactory.CreateConnection()
                 Using trans = conn.BeginTransaction()
                     Try
-                        ApplyGuardedState(trans, docId, doc.StatusID, statusId, SectionNames.Records, Nothing, "Rejected: " & reason.Trim(), rejectedByUserId)
+                        If isProhibited Then
+                            _docRepo.UpdateRestriction(docId, True, reason.Trim(), rejectedByUserId, trans)
+                        End If
+                        ApplyGuardedState(trans, docId, doc.StatusID, statusId, SectionNames.Records, Nothing, If(isProhibited, "Rejected (Prohibited): ", "Rejected: ") & reason.Trim(), rejectedByUserId)
                         _routingRepo.Insert(New RoutingLog With {
                             .DocumentID = docId,
                             .FromStatusID = doc.StatusID,
                             .ToStatusID = statusId,
                             .FromOffice = If(String.IsNullOrWhiteSpace(doc.AssignedSection), SectionNames.SGOffice, doc.AssignedSection),
                             .ToOffice = SectionNames.Records,
-                            .RoutingRemarks = reason.Trim(),
+                            .RoutingRemarks = If(isProhibited, "[PROHIBITED] ", "") & reason.Trim(),
                             .RoutedByUserID = rejectedByUserId,
                             .RoutedAtUTC = DateTime.UtcNow
                         }, trans)
                         If _auditService IsNot Nothing Then
-                            _auditService.LogEvent("DOCUMENT_REJECTED", "Document", docId.ToString(), doc.DocCode,
-                                                   StatusJson(doc), "{""Status"":""REJECTED"",""Reason"":""" & AuditService.JsonText(reason.Trim()) & """}",
+                            _auditService.LogEvent(If(isProhibited, "DOCUMENT_PROHIBITED_REJECTED", "DOCUMENT_REJECTED"), "Document", docId.ToString(), doc.DocCode,
+                                                   StatusJson(doc), "{""Status"":""REJECTED"",""IsRestricted"":" & If(isProhibited, "true", "false") & ",""Reason"":""" & AuditService.JsonText(reason.Trim()) & """}",
                                                    True, Nothing, trans)
                         End If
                         trans.Commit()

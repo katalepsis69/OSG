@@ -326,7 +326,7 @@ Namespace BTA_OSG.Tests
                 InvokeMethod(form, "SwitchNavView", 4)
                 Assert.IsNotNull(GetButtonByText(form, "&Quick View"), "Search view must include Quick View button")
                 Assert.IsNotNull(GetButtonByText(form, "&Print Slip"), "Search view must include Print Slip button")
-                Assert.IsNotNull(GetButtonByText(form, "Route &Selection"), "Search view must include Route Selection button")
+                Assert.IsNotNull(GetButtonByText(form, "Route Selec&tion"), "Search view must include Route Selection button")
             End Using
         End Sub
 
@@ -1000,6 +1000,9 @@ Namespace BTA_OSG.Tests
 
         <TestMethod>
         Public Sub FormDocumentDetail_HidesOrphanAckDirective_AndDisablesExternalBrowserForInvalidUrl()
+            Dim previousMode = AppSettings.Instance.DatabaseSettings.UseSqlServer
+            Dim previousSession = SessionManager.CurrentSession
+            AppSettings.Instance.DatabaseSettings.UseSqlServer = False
             Using mainFrm As New FormMain()
                 mainFrm.Size = New Size(1380, 850)
                 EmbeddedDB.ResetTerminalLockout()
@@ -1073,6 +1076,8 @@ Namespace BTA_OSG.Tests
                         r.Delete()
                     Next
                     EmbeddedDB.Save()
+                    AppSettings.Instance.DatabaseSettings.UseSqlServer = previousMode
+                    SessionManager.CurrentSession = previousSession
                 End Try
             End Using
         End Sub
@@ -1522,7 +1527,7 @@ Namespace BTA_OSG.Tests
                         Dim btnReopen = FieldVal(Of Button)(detail, "btnReopen")
                         Assert.IsFalse(IsSelfVisible(btnArchive), "Mark Filed button must not be visible to Secretary-General")
                         Assert.IsTrue(IsSelfVisible(btnReopen), "Reopen button must be visible to Secretary-General on RELEASED documents")
-                        Assert.AreEqual("Reop&en", btnReopen.Text)
+                        Assert.AreEqual("Reope&n", btnReopen.Text)
                     End Using
 
                     mainFrm.AuthenticateUser("UISTEP5REC")

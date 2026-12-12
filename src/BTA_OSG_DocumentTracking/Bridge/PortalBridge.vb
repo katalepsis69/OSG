@@ -201,7 +201,7 @@ Namespace BTA_OSG
             End Try
         End Function
 
-        Public Async Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing, Optional portalRevision As Long = 0, Optional previousPublicStatus As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
+        Public Async Function PushPublicStatusAsync(controlNumber As String, publicStatus As String, Optional releaseUrl As String = Nothing, Optional portalRevision As Long = 0, Optional previousPublicStatus As String = Nothing, Optional isRestricted As Boolean = False, Optional publicNotice As String = Nothing) As Task(Of Boolean) Implements IPortalBridge.PushPublicStatusAsync
             If Not _settings.PortalEnabled OrElse String.IsNullOrWhiteSpace(_settings.BaseUrl) Then
                 Return True
             End If
@@ -219,6 +219,12 @@ Namespace BTA_OSG
                 }
                 If Not String.IsNullOrWhiteSpace(previousPublicStatus) Then
                     body("previous_status") = previousPublicStatus.Trim()
+                End If
+                If isRestricted Then
+                    body("is_restricted") = True
+                    body("public_notice") = If(String.IsNullOrWhiteSpace(publicNotice),
+                                               EmbeddedDB.DefaultRestrictedPublicNotice,
+                                               publicNotice.Trim())
                 End If
                 Dim payload = JsonSerializer.Serialize(body)
                 Return Await PostJsonForSuccessAsync(requestUrl, payload, $"Status push failed for {controlNumber} ({publicStatus})").ConfigureAwait(False)

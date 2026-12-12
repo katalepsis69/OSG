@@ -589,6 +589,7 @@ Namespace BTA_OSG
                         Case "RevisionPunchlist", "ExternalControlNumber",
                              "RequesterGender", "RequesterName", "RequesterEmail", "RequesterPhone",
                              "SubmitterType", "OrganizationName", "Description",
+                             "IsRestricted", "RestrictionReason", "VerifiedByUserID", "VerifiedByName", "VerifiedAtUTC", "VerificationNotes",
                              "CreatedByUserID", "CreatedByOffice", "ModifiedByUserID", "IsNewOfflineRecord", "PendingSync", "PortalRevision", "RowVersion"
                             col.Visible = False
                     End Select

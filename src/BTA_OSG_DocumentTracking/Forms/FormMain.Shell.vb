@@ -321,10 +321,8 @@ Namespace BTA_OSG
                     btn.TextImageRelation = If(_sidebarCollapsed, TextImageRelation.Overlay, TextImageRelation.ImageBeforeText)
                     If _sidebarCollapsed Then
                         btn.Text = ""
-                    ElseIf i = 0 Then
-                        btn.Text = If(isSecGen, "Executive Home", navNames(0))
-                    ElseIf i = 2 OrElse i = 7 Then
-                        ' Registry (2) and Portal Intake (7) labels and tooltips are kept in sync below.
+                    ElseIf i = 0 OrElse i = 2 OrElse i = 7 Then
+                        ' Dashboard (0), Registry (2), and Portal Intake (7) labels and tooltips are kept in sync below.
                     Else
                         btn.Text = navNames(i)
                     End If
@@ -335,6 +333,7 @@ Namespace BTA_OSG
                     End If
                     RefreshWhatsNewButtonState()
                 End If
+                UpdateDashboardApprovalNavBadge()
                 UpdateRegistryNavBadge()
                 UpdatePortalNavBadge()
                 UpdateNavAccessState()
@@ -366,9 +365,8 @@ Namespace BTA_OSG
                     Dim btn = navButtons(i)
                     Dim navName = navNames(i)
                     Dim allowed = IsPrivilegedForNav(navName)
-                    If i = 0 AndAlso Not _sidebarCollapsed Then
-                        Dim dashText = If(isSecGen, "Executive Home", navNames(0))
-                        If btn.Text <> dashText Then btn.Text = dashText
+                    If i = 0 Then
+                        UpdateDashboardApprovalNavBadge()
                     ElseIf i = 2 Then
                         btn.Visible = Not isSecGen
                     ElseIf i = 3 Then
@@ -416,7 +414,7 @@ Namespace BTA_OSG
                         nextBorder = CivicCalmTheme.ColorBorder
                         nextCursor = Cursors.Hand
                         iconColor = CivicCalmTheme.ColorInkMuted
-                        If i <> 2 AndAlso i <> 7 Then
+                        If i <> 0 AndAlso i <> 2 AndAlso i <> 7 Then
                             nextTip = If(_sidebarCollapsed, navName, Nothing)
                             updateTip = True
                         End If
@@ -635,9 +633,9 @@ Namespace BTA_OSG
                 Else
                     btnScanRFID.Text = "&Sign In"
                     btnScanRFID.BackColor = CivicCalmTheme.ColorPrimary
-                    btnScanRFID.ForeColor = Color.White
+                    btnScanRFID.ForeColor = CivicCalmTheme.ColorBadgeText
                     btnScanRFID.FlatAppearance.BorderSize = 0
-                    btnScanRFID.Image = AppAssets.GetIcon("identification-card", 18, Color.White)
+                    btnScanRFID.Image = AppAssets.GetIcon("identification-card", 18, CivicCalmTheme.ColorBadgeText)
                 End If
             End If
             If pnlSidebar IsNot Nothing Then pnlSidebar.Visible = signedIn
@@ -911,7 +909,7 @@ Namespace BTA_OSG
                 .MaximumSize = New Size(CInt(Dpi(420.0F)), 0),
                 .Margin = New Padding(0, 0, 0, 18)
             }
-            Dim btnSignInCard = CivicCalmTheme.CreateIconButton("&Sign In with RFID Badge", "identification-card", 18, backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0), tabIndex:=0)
+            Dim btnSignInCard = CivicCalmTheme.CreateIconButton("Sign &In with RFID Badge", "identification-card", 18, backColor:=CivicCalmTheme.ColorPrimary, margin:=New Padding(0), tabIndex:=0)
             AddHandler btnSignInCard.Click, Sub() ShowRFIDLoginDialog()
 
             cardLayout.Controls.Add(hdrRow, 0, 0)

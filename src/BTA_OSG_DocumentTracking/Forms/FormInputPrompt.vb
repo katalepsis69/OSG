@@ -13,11 +13,15 @@ Namespace BTA_OSG
         <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
         Public Property PromptValue As String = ""
 
+        <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
+        Public Property CheckBoxChecked As Boolean = False
+
         Private txtInput As TextBox
+        Private chkOption As CheckBox
         Private btnSubmit As Button
         Private btnCancel As Button
 
-        Public Sub New(titleText As String, promptText As String, Optional defaultValue As String = "", Optional isMultiline As Boolean = True)
+        Public Sub New(titleText As String, promptText As String, Optional defaultValue As String = "", Optional isMultiline As Boolean = True, Optional checkBoxText As String = "", Optional checkBoxDefault As Boolean = False)
             AppAssets.ApplyFormIcon(Me)
             Me.Text = titleText
             Me.Size = If(isMultiline, New Size(520, 320), New Size(520, 220))
@@ -100,7 +104,7 @@ Namespace BTA_OSG
                 .Text = "&Submit",
                 .Size = New Size(95, 32),
                 .BackColor = CivicCalmTheme.ColorPrimary,
-                .ForeColor = Color.White,
+                .ForeColor = CivicCalmTheme.ColorBadgeText,
                 .FlatStyle = FlatStyle.Flat,
                 .Font = CivicCalmTheme.FontFieldLabel,
                 .Cursor = Cursors.Hand,
@@ -112,6 +116,21 @@ Namespace BTA_OSG
             flwButtons.Controls.AddRange(New Control() {btnCancel, btnSubmit})
 
             pnlCard.Controls.Add(pnlInput)
+            If Not String.IsNullOrWhiteSpace(checkBoxText) Then
+                chkOption = New CheckBox With {
+                    .Text = checkBoxText,
+                    .Checked = checkBoxDefault,
+                    .AutoSize = True,
+                    .Dock = DockStyle.Bottom,
+                    .Font = CivicCalmTheme.FontFieldLabel,
+                    .ForeColor = CivicCalmTheme.ColorDanger,
+                    .Padding = New Padding(0, 4, 0, 6)
+                }
+                CheckBoxChecked = checkBoxDefault
+                pnlCard.Controls.Add(chkOption)
+                Me.ClientSize = New Size(Me.ClientSize.Width, Me.ClientSize.Height + 32)
+                Me.MinimumSize = New Size(Me.MinimumSize.Width, Me.MinimumSize.Height + 32)
+            End If
             pnlCard.Controls.Add(flwButtons)
             pnlCard.Controls.Add(lblPrompt)
             pnlCard.Controls.Add(lblHeader)
@@ -143,6 +162,7 @@ Namespace BTA_OSG
             End If
 
             PromptValue = val
+            If chkOption IsNot Nothing Then CheckBoxChecked = chkOption.Checked
             Me.DialogResult = DialogResult.OK
             Me.Close()
         End Sub

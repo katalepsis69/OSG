@@ -386,6 +386,12 @@ Namespace BTA_OSG
             dtDocs.Columns.Add("OrganizationName", GetType(String))
             dtDocs.Columns.Add("Subcategory", GetType(String))
             dtDocs.Columns.Add("Description", GetType(String))
+            dtDocs.Columns.Add("IsRestricted", GetType(Boolean)).DefaultValue = False
+            dtDocs.Columns.Add("RestrictionReason", GetType(String)).DefaultValue = ""
+            dtDocs.Columns.Add("VerifiedByUserID", GetType(Integer))
+            dtDocs.Columns.Add("VerifiedByName", GetType(String)).DefaultValue = ""
+            dtDocs.Columns.Add("VerifiedAtUTC", GetType(String)).DefaultValue = ""
+            dtDocs.Columns.Add("VerificationNotes", GetType(String)).DefaultValue = ""
             dtDocs.Columns.Add("CreatedByUserID", GetType(Integer)).DefaultValue = 1
             dtDocs.Columns.Add("CreatedByOffice", GetType(String))
             dtDocs.Columns.Add("ModifiedByUserID", GetType(Integer)).DefaultValue = 1
@@ -485,6 +491,8 @@ Namespace BTA_OSG
             dtPortalOutbox.Columns.Add("PreviousPublicStatus", GetType(String))
             dtPortalOutbox.Columns.Add("PublicStatus", GetType(String))
             dtPortalOutbox.Columns.Add("Revision", GetType(Long)).DefaultValue = 0L
+            dtPortalOutbox.Columns.Add("IsRestricted", GetType(Boolean)).DefaultValue = False
+            dtPortalOutbox.Columns.Add("PublicNotice", GetType(String)).DefaultValue = ""
             dtPortalOutbox.Columns.Add("DeliveredAtUTC", GetType(String)).DefaultValue = ""
             dtPortalOutbox.Columns.Add("LastError", GetType(String)).DefaultValue = ""
             dtPortalOutbox.PrimaryKey = New DataColumn() {dtPortalOutbox.Columns("OutboxID")}
@@ -748,7 +756,13 @@ Namespace BTA_OSG
                 .SubmitterType = RowStringOrNull(row, "SubmitterType"),
                 .OrganizationName = RowStringOrNull(row, "OrganizationName"),
                 .Subcategory = RowStringOrNull(row, "Subcategory"),
-                .Description = RowStringOrNull(row, "Description")
+                .Description = RowStringOrNull(row, "Description"),
+                .IsRestricted = RowBool(row, "IsRestricted"),
+                .RestrictionReason = RowStringOrNull(row, "RestrictionReason"),
+                .VerifiedByUserID = RowIntOrNull(row, "VerifiedByUserID"),
+                .VerifiedByName = RowStringOrNull(row, "VerifiedByName"),
+                .VerifiedAtUTC = RowDateTimeOrNull(row, "VerifiedAtUTC"),
+                .VerificationNotes = RowStringOrNull(row, "VerificationNotes")
             }
 
             docObj.Remarks = RowStringOrNull(row, "Remarks")
@@ -805,6 +819,13 @@ Namespace BTA_OSG
 
         Private Shared Function RowString(row As DataRow, columnName As String, Optional fallback As String = "") As String
             Return If(RowStringOrNull(row, columnName), fallback)
+        End Function
+
+        Private Shared Function RowBool(row As DataRow, columnName As String) As Boolean
+            If Not row.Table.Columns.Contains(columnName) OrElse IsDBNull(row(columnName)) Then Return False
+            Dim parsed As Boolean
+            If Boolean.TryParse(row(columnName).ToString(), parsed) Then Return parsed
+            Return row(columnName).ToString().Trim() = "1"
         End Function
 
         Private Shared Function RowIntOrNull(row As DataRow, columnName As String) As Integer?

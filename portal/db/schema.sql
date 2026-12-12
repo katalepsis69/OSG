@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS documents (
     subcategory VARCHAR(40) NULL,
     description VARCHAR(1000) NULL,
     public_status ENUM('Received', 'Under Review', 'For Processing', 'Approved', 'Ready for Release', 'Rejected', 'Cancelled') DEFAULT 'Received',
+    is_restricted TINYINT(1) NOT NULL DEFAULT 0,
+    public_notice VARCHAR(255) NULL,
     release_url VARCHAR(1000) NULL, -- Retained for migration only; not exposed to clients
     portal_revision INT UNSIGNED NOT NULL DEFAULT 0,
     imported_at DATETIME NULL, -- Populated by internal bridge import_ack.php
@@ -166,6 +168,8 @@ SELECT
     category,
     document_title,
     public_status,
+    is_restricted,
+    public_notice,
     created_at
 FROM documents;
 
@@ -181,7 +185,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON osg.otp_codes TO 'portal'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON osg.requesters TO 'portal'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON osg.counters TO 'portal'@'localhost';
 GRANT SELECT, INSERT ON osg.documents TO 'portal'@'localhost';
-GRANT UPDATE (public_status, imported_at, portal_revision) ON osg.documents TO 'portal'@'localhost';
+GRANT UPDATE (public_status, imported_at, portal_revision, is_restricted, public_notice) ON osg.documents TO 'portal'@'localhost';
 GRANT SELECT ON osg.public_documents TO 'portal'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON osg.public_milestones TO 'portal'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON osg.release_files TO 'portal'@'localhost';

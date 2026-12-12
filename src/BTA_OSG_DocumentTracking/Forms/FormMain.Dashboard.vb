@@ -199,8 +199,56 @@ Namespace BTA_OSG
 
             lblDashWatermark = CreateGridWatermark(pnlGridCard)
 
+            pnlApprovalBanner = New Panel With {
+                .Dock = DockStyle.Top,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .BackColor = CivicCalmTheme.ColorStatusApprovedBg,
+                .Padding = New Padding(12, 8, 12, 8),
+                .Margin = New Padding(0, 0, 0, 8),
+                .Visible = False
+            }
+            Dim tblAlert As New TableLayoutPanel With {
+                .Dock = DockStyle.Fill,
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .ColumnCount = 2,
+                .RowCount = 1,
+                .BackColor = CivicCalmTheme.ColorStatusApprovedBg
+            }
+            tblAlert.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+            tblAlert.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+            tblAlert.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+
+            lblApprovalBannerText = New Label With {
+                .Text = "",
+                .UseMnemonic = False,
+                .Font = CivicCalmTheme.FontFieldLabel,
+                .ForeColor = CivicCalmTheme.ColorStatusApprovedFg,
+                .AutoSize = True,
+                .Anchor = AnchorStyles.Left,
+                .Margin = New Padding(0, 6, 12, 0)
+            }
+            Dim flwAlertBtns As New FlowLayoutPanel With {
+                .AutoSize = True,
+                .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                .FlowDirection = FlowDirection.LeftToRight,
+                .WrapContents = False,
+                .BackColor = CivicCalmTheme.ColorStatusApprovedBg,
+                .Margin = New Padding(0)
+            }
+            btnViewApprovedAlerts = CivicCalmTheme.CreateIconButton("&View Approved", "check", 14, backColor:=CivicCalmTheme.ColorPrimary, minHeight:=30, margin:=New Padding(0, 0, 6, 0))
+            AddHandler btnViewApprovedAlerts.Click, Sub() OpenApprovedSectionAlerts()
+            btnDismissApprovedAlerts = CivicCalmTheme.CreateIconButton("&Dismiss", "x", 14, minHeight:=30, margin:=New Padding(0))
+            AddHandler btnDismissApprovedAlerts.Click, Sub() DismissSectionApprovalAlerts()
+            flwAlertBtns.Controls.AddRange(New Control() {btnViewApprovedAlerts, btnDismissApprovedAlerts})
+            tblAlert.Controls.Add(lblApprovalBannerText, 0, 0)
+            tblAlert.Controls.Add(flwAlertBtns, 1, 0)
+            pnlApprovalBanner.Controls.Add(tblAlert)
+
             pnlGridCard.Controls.Add(dgvDashRecent)
             pnlGridCard.Controls.Add(pnlFilterBar)
+            pnlGridCard.Controls.Add(pnlApprovalBanner)
             pnlGridCard.Controls.Add(lblDashGridHeader)
             pnlGridCard.Controls.Add(CreateSgChartsRow())
 

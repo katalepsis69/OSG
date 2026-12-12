@@ -24,6 +24,10 @@ Namespace BTA_OSG
                 If btnReopen IsNot Nothing Then btnReopen.Visible = False
                 btnVoid.Visible = False
                 btnRoute.Enabled = False
+                If btnVerify IsNot Nothing Then
+                    btnVerify.Visible = False
+                    btnVerify.Enabled = False
+                End If
                 If btnEditDetails IsNot Nothing Then
                     btnEditDetails.Visible = False
                     btnEditDetails.Enabled = False
@@ -57,6 +61,14 @@ Namespace BTA_OSG
             Dim canForward = Not isSecGen AndAlso ownsDocument AndAlso canRoute AndAlso (routeStage = "INTAKE" OrElse routeStage = "DESK") AndAlso status <> "FOR_REVISION"
             btnRoute.Visible = canForward
             btnRoute.Enabled = canForward
+            Dim canVerify = Not isSecGen AndAlso canWork AndAlso Not DocumentStatus.IsTerminalStatus(status) AndAlso
+                            (routeStage = "INTAKE" OrElse routeStage = "DESK" OrElse status = "FOR_REVISION")
+            If btnVerify IsNot Nothing Then
+                btnVerify.Visible = canVerify
+                btnVerify.Enabled = canVerify
+                Dim alreadyVerified = DocRow.Table.Columns.Contains("VerifiedAtUTC") AndAlso Not IsDBNull(DocRow("VerifiedAtUTC")) AndAlso Not String.IsNullOrWhiteSpace(DocRow("VerifiedAtUTC").ToString())
+                btnVerify.Text = If(alreadyVerified, "Re-&Verify", "Valida&te && Verify")
+            End If
             Dim nextOffice = RoutingStepService.GetExpectedRouteOffice(doc, status)
             btnRoute.Text = If(String.IsNullOrWhiteSpace(nextOffice), "&Route", "&Send to " & nextOffice)
 
@@ -519,7 +531,13 @@ Namespace BTA_OSG
             End If
             If Not EnsureDocRowLive() Then Return
 
-            Dim confirm = MessageBox.Show("Approve document " & DocRow("DocCode").ToString() & " for official transmittal?", "Confirm Approval", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+            Dim isDocRestricted = DocRow.Table.Columns.Contains("IsRestricted") AndAlso Not IsDBNull(DocRow("IsRestricted")) AndAlso Convert.ToBoolean(DocRow("IsRestricted"))
+            Dim extCn = If(DocRow.Table.Columns.Contains("ExternalControlNumber") AndAlso Not IsDBNull(DocRow("ExternalControlNumber")), DocRow("ExternalControlNumber").ToString().Trim(), "")
+            Dim confirmText = If(isDocRestricted AndAlso extCn.Length > 0,
+                                 "Warning: document " & DocRow("DocCode").ToString() & " is marked Restricted / Prohibited. Approving it will NOT release a copy to the external requester (use Reject with Prohibited flag to notify the requester instead). Approve for internal handling anyway?",
+                                 "Approve document " & DocRow("DocCode").ToString() & " for official transmittal?")
+            Dim defaultBtn = If(isDocRestricted AndAlso extCn.Length > 0, MessageBoxDefaultButton.Button2, MessageBoxDefaultButton.Button1)
+            Dim confirm = MessageBox.Show(confirmText, "Confirm Approval", MessageBoxButtons.YesNo, If(isDocRestricted AndAlso extCn.Length > 0, MessageBoxIcon.Warning, MessageBoxIcon.Question), defaultBtn)
             If confirm = DialogResult.Yes Then
                 If Not EnsureDocRowLive() OrElse Not btnApprove.Enabled Then Return
                 Dim staff = CurrentStaffIdentity()
@@ -556,7 +574,13 @@ Namespace BTA_OSG
             End If
             If Not EnsureDocRowLive() Then Return
 
-            Using dlg As New FormInputPrompt("Reject Document", "Enter the reason this document is being rejected:", "", isMultiline:=True)
+            Dim currentRestricted As Boolean = DocRow.Table.Columns.Contains("IsRestricted") AndAlso Not IsDBNull(DocRow("IsRestricted")) AndAlso Convert.ToBoolean(DocRow("IsRestricted"))
+            Using dlg As New FormInputPrompt("Reject Document",
+                                             "Enter the reason this document is being rejected:",
+                                             "",
+                                             isMultiline:=True,
+                                             checkBoxText:="&Prohibited / Restricted document (block public release and notify requester)",
+                                             checkBoxDefault:=currentRestricted)
                 If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
                 If Not EnsureDocRowLive() OrElse Not btnReject.Enabled Then Return
                 Dim reason = dlg.PromptValue.Trim()
@@ -565,11 +589,14 @@ Namespace BTA_OSG
                     Return
                 End If
 
+                Dim markProhibited = dlg.CheckBoxChecked
                 If GuardTransitionState("rejecting") Then Return
                 Dim staff = CurrentStaffIdentity()
                 Try
                     If Program.Coordinator IsNot Nothing Then
-                        Program.Coordinator.RejectDocument(DocID, staff.Name, reason, staff.UserId, ExpectedFromStatusId())
+                        Program.Coordinator.RejectDocument(DocID, staff.Name, reason, staff.UserId, ExpectedFromStatusId(), markProhibited)
+                    ElseIf markProhibited Then
+                        EmbeddedDB.RejectProhibitedDocument(DocID, staff.Name, reason, staff.UserId)
                     Else
                         EmbeddedDB.RejectDocument(DocID, staff.Name, reason, staff.UserId)
                     End If
@@ -578,7 +605,9 @@ Namespace BTA_OSG
                     RefreshGrids()
                     Return
                 End Try
-                MainFrm.ReportStatus("Document rejected. The reason is recorded in the audit trail.")
+                MainFrm.ReportStatus(If(markProhibited,
+                                        "Document rejected as Prohibited / Restricted. Requester notice queued.",
+                                        "Document rejected. The reason is recorded in the audit trail."))
                 FlushPortalStatusOutbox()
                 RefreshGrids()
                 MainFrm.RefreshActiveTabGrid()
@@ -618,14 +647,16 @@ Namespace BTA_OSG
                 If HasSoftCopyPermission() AndAlso Not Me.IsDisposed AndAlso EnsureDocRowLive() Then
                     Dim existingUrl = If(IsDBNull(DocRow("GDriveURL")), "", DocRow("GDriveURL").ToString().Trim())
                     Dim extCn = If(DocRow.Table.Columns.Contains("ExternalControlNumber") AndAlso Not IsDBNull(DocRow("ExternalControlNumber")), DocRow("ExternalControlNumber").ToString().Trim(), "")
-                    If ShouldAutoPromptSoftCopyOnRelease(extCn, existingUrl) Then
+                    Dim isRestricted = DocRow.Table.Columns.Contains("IsRestricted") AndAlso Not IsDBNull(DocRow("IsRestricted")) AndAlso Convert.ToBoolean(DocRow("IsRestricted"))
+                    If ShouldAutoPromptSoftCopyOnRelease(extCn, existingUrl, isRestricted) Then
                         Await PromptAndSaveSoftCopyAsync()
                     End If
                 End If
             End If
         End Sub
 
-        Friend Shared Function ShouldAutoPromptSoftCopyOnRelease(externalControlNumber As String, existingUrl As String) As Boolean
+        Friend Shared Function ShouldAutoPromptSoftCopyOnRelease(externalControlNumber As String, existingUrl As String, Optional isRestricted As Boolean = False) As Boolean
+            If isRestricted Then Return False
             Return (Not String.IsNullOrWhiteSpace(externalControlNumber)) OrElse String.IsNullOrWhiteSpace(existingUrl)
         End Function
 
@@ -732,6 +763,41 @@ Namespace BTA_OSG
             End Using
         End Sub
 
+        Private Sub OnVerifyDocument(sender As Object, e As EventArgs)
+            If MainFrm.CurrentUser Is Nothing Then
+                MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            If Not EnsureDocRowLive() Then Return
+            RunVerifyDocumentDialog()
+        End Sub
+
+        Private Function RunVerifyDocumentDialog() As Boolean
+            Dim currentRestricted = DocRow.Table.Columns.Contains("IsRestricted") AndAlso Not IsDBNull(DocRow("IsRestricted")) AndAlso Convert.ToBoolean(DocRow("IsRestricted"))
+            Dim currentReason = If(DocRow.Table.Columns.Contains("RestrictionReason") AndAlso Not IsDBNull(DocRow("RestrictionReason")), DocRow("RestrictionReason").ToString(), "")
+            Using dlg As New FormVerifyDocument(DocRow("DocCode").ToString(), DocRow("Title").ToString(), currentRestricted, currentReason)
+                If dlg.ShowDialog(Me) <> DialogResult.OK Then Return False
+                If Not EnsureDocRowLive() Then Return False
+                Dim staff = CurrentStaffIdentity()
+                Try
+                    If Program.Coordinator IsNot Nothing Then
+                        Program.Coordinator.VerifyDocument(DocID, staff.Name, dlg.VerificationNotes, dlg.MarkRestricted, dlg.RestrictionReason, staff.UserId)
+                    Else
+                        EmbeddedDB.VerifyDocument(DocID, staff.Name, dlg.VerificationNotes, dlg.MarkRestricted, dlg.RestrictionReason, staff.UserId)
+                    End If
+                Catch ex As Exception
+                    MessageBox.Show(ex.Message, "Verification Not Saved", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return False
+                End Try
+                MainFrm.ReportStatus(If(dlg.MarkRestricted,
+                                        "Document validated and marked Restricted / Prohibited.",
+                                        "Document validated and verified for executive approval."))
+                RefreshGrids()
+                MainFrm.RefreshActiveTabGrid()
+                Return True
+            End Using
+        End Function
+
         Private Sub OnRouteDocument(sender As Object, e As EventArgs)
             If MainFrm.CurrentUser Is Nothing Then
                 MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -752,6 +818,12 @@ Namespace BTA_OSG
             ' wrong custody legs in the transit log.
             Dim holdingOffice = DocRow("AssignedSection").ToString()
             If String.IsNullOrWhiteSpace(holdingOffice) Then holdingOffice = DocRow("DestinationOffice").ToString()
+            Dim nextExpectedOffice = RoutingStepService.GetExpectedRouteOffice(GetCurrentDocumentObject(), DocRow("CurrentStatus").ToString())
+            Dim isVerified = DocRow.Table.Columns.Contains("VerifiedAtUTC") AndAlso Not IsDBNull(DocRow("VerifiedAtUTC")) AndAlso Not String.IsNullOrWhiteSpace(DocRow("VerifiedAtUTC").ToString())
+            If Not isVerified AndAlso RoutingStepService.SameOffice(nextExpectedOffice, SectionNames.SGOffice) Then
+                If Not RunVerifyDocumentDialog() Then Return
+                If Not EnsureDocRowLive() Then Return
+            End If
             Using dlg As New FormRouteDocument(DocID, holdingOffice, MainFrm.CurrentUser("FullName").ToString(), staffUserId, MainFrm.OfficeHistoryForRouting(), MainFrm.LastRoutedOfficeFor(DocID))
                 If dlg.ShowDialog(Me) = DialogResult.OK Then
                     ' SQL Server writes the ordered portal event in the same transaction.
@@ -787,10 +859,7 @@ Namespace BTA_OSG
         End Sub
 
         Private Sub RefreshPreviewHeaderState()
-            Dim canSoftCopyUser As Boolean = False
-            If MainFrm.CurrentUser IsNot Nothing AndAlso MainFrm.CurrentUser.Table.Columns.Contains("CanSoftCopy") AndAlso Not IsDBNull(MainFrm.CurrentUser("CanSoftCopy")) Then
-                canSoftCopyUser = Convert.ToBoolean(MainFrm.CurrentUser("CanSoftCopy"))
-            End If
+            Dim canSoftCopyUser As Boolean = HasSoftCopyPermission()
             Dim rawSoftCopyUrl As String = If(DocRow Is Nothing OrElse IsDBNull(DocRow("GDriveURL")), "", DocRow("GDriveURL").ToString().Trim())
             Dim errCheck As String = ""
             Dim hasValidSoftCopyUrl As Boolean = Not String.IsNullOrEmpty(rawSoftCopyUrl) AndAlso EmbeddedDB.ValidateGDriveURL(rawSoftCopyUrl, errCheck)
@@ -858,13 +927,12 @@ Namespace BTA_OSG
                 End Try
 
                 previewNavigatedUrl = Nothing
-                If shouldUploadPortal AndAlso Not String.IsNullOrWhiteSpace(extCn) AndAlso File.Exists(candidate) AndAlso AppStartup.PortalBridgeClient IsNot Nothing Then
+                Dim docIsRestricted As Boolean = DocRow.Table.Columns.Contains("IsRestricted") AndAlso Not IsDBNull(DocRow("IsRestricted")) AndAlso Convert.ToBoolean(DocRow("IsRestricted"))
+                If shouldUploadPortal AndAlso docIsRestricted Then
+                    MessageBox.Show("This document is marked Restricted / Prohibited and cannot be uploaded for external portal release.", "Portal Upload Blocked", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    MainFrm.ReportStatus("Soft-copy saved internally; external portal upload blocked because document is Restricted / Prohibited.")
+                ElseIf shouldUploadPortal AndAlso Not String.IsNullOrWhiteSpace(extCn) AndAlso File.Exists(candidate) AndAlso AppStartup.PortalBridgeClient IsNot Nothing Then
                     If btnAttachLink IsNot Nothing Then btnAttachLink.Enabled = False
-                If btnIssueDirective IsNot Nothing Then
-                    btnIssueDirective.Visible = False
-                    btnIssueDirective.Enabled = False
-                End If
-                UpdateDirectiveActionsStripVisibility()
                     Try
                         Dim uploadedUrl = If(Program.Coordinator IsNot Nothing,
                                              Await Program.Coordinator.UploadReleasePdfWithSyncAsync(extCn, candidate),
@@ -874,6 +942,9 @@ Namespace BTA_OSG
                         Else
                             MainFrm.ReportStatus("Soft-copy link saved locally; portal PDF upload failed.")
                         End If
+                    Catch ex As InvalidOperationException
+                        MessageBox.Show(ex.Message, "Portal Upload Blocked", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        MainFrm.ReportStatus("Soft-copy saved locally; " & ex.Message)
                     Finally
                         If Not Me.IsDisposed AndAlso btnAttachLink IsNot Nothing Then UpdateActionButtons()
                     End Try
@@ -894,11 +965,7 @@ Namespace BTA_OSG
                 MessageBox.Show("Authentication Required.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
             End If
-            Dim canSoftCopy As Boolean = False
-            If MainFrm.CurrentUser.Table.Columns.Contains("CanSoftCopy") AndAlso Not IsDBNull(MainFrm.CurrentUser("CanSoftCopy")) Then
-                canSoftCopy = Convert.ToBoolean(MainFrm.CurrentUser("CanSoftCopy"))
-            End If
-            If Not canSoftCopy Then
+            If Not HasSoftCopyPermission() Then
                 MessageBox.Show("Access Denied: Current user does not have permission to view or launch soft-copy attachments.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
             End If
